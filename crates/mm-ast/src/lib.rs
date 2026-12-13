@@ -1,7 +1,9 @@
 //! Syntax tree types for the document and formula language.
 //!
-//! Iteration 1 covers scalar definitions. Tables and plots arrive in later
-//! iterations and will extend [`Document`] with ordered blocks.
+//! Iteration 2 adds tables with row-relative (`@H`) and absolute (`A2`) cell
+//! references.
+
+use std::fmt;
 
 use mm_units::UnitExpr;
 
@@ -11,6 +13,8 @@ pub enum Expr {
     Quantity { value: f64, unit: Option<UnitExpr> },
     /// A reference to a document variable.
     Var(String),
+    /// A reference to a table cell.
+    CellRef(ColumnRef),
     /// A function call such as `sqrt(2*g)`.
     Call { name: String, args: Vec<Expr> },
     /// A binary operation.
@@ -32,6 +36,23 @@ pub enum BinOp {
     Pow,
 }
 
+/// A reference into a table: row-relative by column name (`@H`) or absolute by
+/// column letters and a 1-based row number (`A2`, where row 1 is the header).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ColumnRef {
+    Current { col: String },
+    Absolute { col: String, row: u32 },
+}
+
+impl fmt::Display for ColumnRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ColumnRef::Current { col } => write!(f, "@{col}"),
+            ColumnRef::Absolute { col, row } => write!(f, "{col}{row}"),
+        }
+    }
+}
+
 /// A variable definition: `name = value` with an optional target unit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Definition {
@@ -40,11 +61,29 @@ pub struct Definition {
     pub target_unit: Option<UnitExpr>,
 }
 
-/// The document for Iteration 1: definitions in source order.
-///
-/// Headings, prose, tables and plots are recognized (and skipped) by the parser
-/// but not yet materialized here.
+/// A markdown table: columns with optional units and data rows of cells.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    pub columns: Vec<Column>,
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    pub name: String,
+    pub unit: Option<UnitExpr>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cell {
+    Empty,
+    Literal(f64),
+    Formula(Expr),
+}
+
+/// The document: definitions and tables in source order.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
     pub definitions: Vec<Definition>,
+    pub tables: Vec<Table>,
 }

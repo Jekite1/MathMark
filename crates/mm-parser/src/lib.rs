@@ -1,10 +1,10 @@
 //! Document and formula parser producing the AST.
 //!
-//! Iteration 1 extracts inline `` `name = expr` `` definitions from a `.calc.md`
-//! document. Headings, prose, tables and `@plot`/fence blocks are recognized and
-//! skipped for now; tables and plots are wired up in later iterations.
+//! Iteration 2 parses inline `` `name = expr` `` definitions and Markdown tables
+//! (with `@col` and `A2` cell references). Headings, prose, fenced blocks and
+//! `@plot`/`@table` directives are recognized and skipped for now.
 
-use mm_ast::{BinOp, Definition, Document, Expr};
+use mm_ast::{BinOp, Cell, Column, ColumnRef, Definition, Document, Expr, Table};
 use mm_lexer::{lex, Token, TokenKind};
 use mm_units::{UnitExpr, UnitRegistry};
 use mm_util::{SourceId, Span};
@@ -23,14 +23,17 @@ impl std::fmt::Display for ParseError {
 }
 impl std::error::Error for ParseError {}
 
-/// Parse a `.calc.md` document into its definitions (in source order).
+/// Parse a `.calc.md` document into its definitions and tables (in source order).
 pub fn parse_document(source: &str) -> Result<Document, ParseError> {
     let registry = UnitRegistry::si();
     let mut doc = Document::default();
     let mut in_fence = false;
     let mut offset = 0usize;
 
-    for line in source.split_inclusive('\n') {
+    let lines: Vec<&str> = source.split_inclusive('\n').collect();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i];
         let line_len = line.len();
         let content = line.trim_end_matches(['\r', '\n']);
         let trimmed = content.trim_start();
@@ -38,15 +41,29 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         if trimmed.starts_with("```") {
             in_fence = !in_fence;
             offset += line_len;
+            i += 1;
             continue;
         }
         if in_fence {
             offset += line_len;
+            i += 1;
             continue;
         }
-        // Table rows are deferred to Iteration 2.
+
+        // Table block: consecutive lines starting with '|'.
         if trimmed.starts_with('|') {
-            offset += line_len;
+            let mut block = Vec::new();
+            let mut block_offset = offset;
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                let row = lines[i].trim_end_matches(['\r', '\n']);
+                block.push((block_offset, row));
+                block_offset += lines[i].len();
+                i += 1;
+            }
+            offset = block_offset;
+            if let Some(table) = parse_table(&registry, &block)? {
+                doc.tables.push(table);
+            }
             continue;
         }
 
@@ -57,13 +74,13 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
             }
         }
         offset += line_len;
+        i += 1;
     }
 
     Ok(doc)
 }
 
-/// Extract inline `` `code` `` spans from a single line, returning the byte
-/// offset of the code content (relative to the line) and its text.
+/// Extract inline `` `code` `` spans from a single line.
 fn inline_code_spans(line: &str) -> Vec<(usize, &str)> {
     let mut spans = Vec::new();
     let mut i = 0usize;
@@ -93,7 +110,6 @@ fn parse_definition_text(
     if tokens.len() < 3 {
         return Ok(None);
     }
-    // Shape: Ident '=' ...
     let is_def =
         matches!(&tokens[0].kind, TokenKind::Ident(_)) && matches!(&tokens[1].kind, TokenKind::Eq);
     if !is_def {
@@ -101,6 +117,110 @@ fn parse_definition_text(
     }
     let mut parser = Parser::new(tokens, registry);
     Ok(Some(parser.parse_definition()?))
+}
+
+fn parse_expr_str(registry: &UnitRegistry, text: &str, base: usize) -> Result<Expr, ParseError> {
+    let tokens = lex(text, base);
+    let mut parser = Parser::new(tokens, registry);
+    parser.parse_expr()
+}
+
+fn parse_unit_str(registry: &UnitRegistry, text: &str) -> Result<UnitExpr, ParseError> {
+    let tokens = lex(text, 0);
+    let mut parser = Parser::new(tokens, registry);
+    parser.parse_unit_expr()
+}
+
+/// Split a single table row line into trimmed cells.
+fn split_table_row(line: &str) -> Vec<String> {
+    let mut s = line.trim();
+    if let Some(rest) = s.strip_prefix('|') {
+        s = rest;
+    }
+    if let Some(rest) = s.strip_suffix('|') {
+        s = rest;
+    }
+    s.split('|').map(|c| c.trim().to_string()).collect()
+}
+
+/// Parse a table block: first line is the header, second the separator, the
+/// rest are data rows.
+fn parse_table(
+    registry: &UnitRegistry,
+    block: &[(usize, &str)],
+) -> Result<Option<Table>, ParseError> {
+    if block.len() < 2 {
+        return Ok(None);
+    }
+    let mut columns = Vec::new();
+    for cell in &split_table_row(block[0].1) {
+        columns.push(parse_header_cell(registry, cell, block[0].0)?);
+    }
+    let mut rows = Vec::new();
+    for (row_offset, row_text) in &block[2..] {
+        let cells = split_table_row(row_text);
+        let mut row = Vec::with_capacity(cells.len());
+        for cell in &cells {
+            row.push(parse_data_cell(registry, cell, *row_offset)?);
+        }
+        rows.push(row);
+    }
+    Ok(Some(Table { columns, rows }))
+}
+
+fn parse_header_cell(
+    registry: &UnitRegistry,
+    cell: &str,
+    offset: usize,
+) -> Result<Column, ParseError> {
+    let cell = cell.trim();
+    if let Some(bracket) = cell.find('[') {
+        let name = cell[..bracket].trim().to_string();
+        let after = &cell[bracket + 1..];
+        let close = after.find(']').ok_or_else(|| ParseError {
+            message: "unterminated unit in table header".to_string(),
+            span: Span::new(SourceId(0), offset as u32, offset as u32),
+        })?;
+        let unit_text = after[..close].trim();
+        let unit = if unit_text.is_empty() {
+            None
+        } else {
+            Some(parse_unit_str(registry, unit_text)?)
+        };
+        Ok(Column { name, unit })
+    } else {
+        Ok(Column {
+            name: cell.to_string(),
+            unit: None,
+        })
+    }
+}
+
+fn parse_data_cell(registry: &UnitRegistry, cell: &str, offset: usize) -> Result<Cell, ParseError> {
+    let cell = cell.trim();
+    if cell.is_empty() {
+        return Ok(Cell::Empty);
+    }
+    if cell.starts_with('`') {
+        let inner = cell.trim_matches('`').trim();
+        if let Some(rest) = inner.strip_prefix('=') {
+            let expr = parse_expr_str(registry, rest, offset)?;
+            return Ok(Cell::Formula(expr));
+        }
+        return Ok(Cell::Empty);
+    }
+    if let Ok(value) = cell.parse::<f64>() {
+        return Ok(Cell::Literal(value));
+    }
+    Ok(Cell::Empty)
+}
+
+fn split_cell_ref(text: &str) -> (String, u32) {
+    let digit_pos = text
+        .find(|c: char| c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (col, row) = text.split_at(digit_pos);
+    (col.to_string(), row.parse::<u32>().unwrap_or(0))
 }
 
 struct Parser<'a> {
@@ -297,6 +417,16 @@ impl<'a> Parser<'a> {
                     Ok(Expr::Var(name))
                 }
             }
+            Some(TokenKind::CellRef(text)) => {
+                self.bump();
+                let (col, row) = split_cell_ref(&text);
+                Ok(Expr::CellRef(ColumnRef::Absolute { col, row }))
+            }
+            Some(TokenKind::At) => {
+                self.bump();
+                let col = self.expect_ident("expected a column name after '@'")?;
+                Ok(Expr::CellRef(ColumnRef::Current { col }))
+            }
             Some(TokenKind::LParen) => {
                 self.bump();
                 let expr = self.parse_expr()?;
@@ -398,6 +528,9 @@ mod tests {
         let names: Vec<&str> = doc.definitions.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["b", "H", "mu", "g", "Q"]);
         assert!(doc.definitions[4].target_unit.is_some());
+        assert_eq!(doc.tables.len(), 1);
+        assert_eq!(doc.tables[0].columns.len(), 3);
+        assert_eq!(doc.tables[0].rows.len(), 3);
     }
 
     #[test]
@@ -407,5 +540,24 @@ mod tests {
         assert_eq!(q.name, "Q");
         assert!(q.target_unit.is_some());
         assert!(matches!(&q.value, Expr::Binary { op: BinOp::Mul, .. }));
+    }
+
+    #[test]
+    fn parses_cell_references_in_formula() {
+        let doc = parse_document("`x = A2 + @H * 3`").unwrap();
+        let expr = &doc.definitions[0].value;
+        assert!(matches!(expr, Expr::Binary { op: BinOp::Add, .. }));
+    }
+
+    #[test]
+    fn parses_table_cell_formula() {
+        let src = "| H [m] | Q [m^3/s] |\n| :--- | :--- |\n| 0.5 | `= mu * A2^(3/2)` |\n";
+        let doc = parse_document(src).unwrap();
+        assert_eq!(doc.tables.len(), 1);
+        let table = &doc.tables[0];
+        assert_eq!(table.columns[0].name, "H");
+        assert!(table.columns[0].unit.is_some());
+        assert!(matches!(&table.rows[0][0], Cell::Literal(0.5)));
+        assert!(matches!(&table.rows[0][1], Cell::Formula(_)));
     }
 }

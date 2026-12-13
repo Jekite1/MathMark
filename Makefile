@@ -19,6 +19,10 @@ eval:
 weir:
 	$(CARGO) run -p mm-cli -- fixtures/weir.calc.md
 
+# Evaluate tables in the weir fixture.
+table:
+	$(CARGO) run -p mm-cli -- table fixtures/weir.calc.md
+
 fmt:
 	$(CARGO) fmt
 

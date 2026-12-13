@@ -29,3 +29,4 @@ mm-ast = { path = "crates/mm-ast" }
 mm-lexer = { path = "crates/mm-lexer" }
 mm-parser = { path = "crates/mm-parser" }
 mm-eval = { path = "crates/mm-eval" }
+mm-table = { path = "crates/mm-table" }

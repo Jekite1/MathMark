@@ -15,3 +15,4 @@ mm-util = { workspace = true }
 mm-text = { workspace = true }
 mm-parser = { workspace = true }
 mm-eval = { workspace = true }
+mm-table = { workspace = true }

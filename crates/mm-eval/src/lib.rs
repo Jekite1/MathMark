@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use mm_ast::{BinOp, Definition, Expr};
+use mm_ast::{BinOp, ColumnRef, Definition, Expr};
 use mm_units::{Quantity, UnitError, UnitExpr};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvalError {
     UndefinedVariable(String),
+    UnresolvedCell(ColumnRef),
     UnknownFunction(String),
     WrongArity {
         name: String,
@@ -26,17 +27,16 @@ impl fmt::Display for EvalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EvalError::UndefinedVariable(n) => write!(f, "undefined variable '{n}'"),
+            EvalError::UnresolvedCell(r) => write!(f, "unresolved cell reference '{r}'"),
             EvalError::UnknownFunction(n) => write!(f, "unknown function '{n}'"),
             EvalError::WrongArity {
                 name,
                 expected,
                 got,
-            } => {
-                write!(
-                    f,
-                    "function '{name}' expects {expected} argument(s), got {got}"
-                )
-            }
+            } => write!(
+                f,
+                "function '{name}' expects {expected} argument(s), got {got}"
+            ),
             EvalError::NonScalarArgument { function } => {
                 write!(f, "function '{function}' requires a dimensionless argument")
             }
@@ -80,7 +80,16 @@ impl Evaluator {
         Ok(value)
     }
 
+    /// Evaluate an expression without any table-cell context.
     pub fn eval(&self, expr: &Expr) -> Result<Quantity, EvalError> {
+        self.eval_with(expr, &|_| None)
+    }
+
+    /// Evaluate an expression, resolving cell references through `resolve_cell`.
+    pub fn eval_with<F>(&self, expr: &Expr, resolve_cell: &F) -> Result<Quantity, EvalError>
+    where
+        F: Fn(&ColumnRef) -> Option<Quantity>,
+    {
         match expr {
             Expr::Quantity { value, unit } => {
                 let unit = unit.unwrap_or(UnitExpr::SCALAR);
@@ -91,27 +100,43 @@ impl Evaluator {
                 .get(name)
                 .copied()
                 .ok_or_else(|| EvalError::UndefinedVariable(name.clone())),
-            Expr::Neg(inner) => Ok(-self.eval(inner)?),
-            Expr::Binary { op, lhs, rhs } => self.eval_binary(*op, lhs, rhs),
-            Expr::Call { name, args } => self.eval_call(name, args),
+            Expr::CellRef(reference) => {
+                resolve_cell(reference).ok_or_else(|| EvalError::UnresolvedCell(reference.clone()))
+            }
+            Expr::Neg(inner) => Ok(-self.eval_with(inner, resolve_cell)?),
+            Expr::Binary { op, lhs, rhs } => self.eval_binary_with(*op, lhs, rhs, resolve_cell),
+            Expr::Call { name, args } => self.eval_call_with(name, args, resolve_cell),
         }
     }
 
-    fn eval_binary(&self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Result<Quantity, EvalError> {
+    fn eval_binary_with<F>(
+        &self,
+        op: BinOp,
+        lhs: &Expr,
+        rhs: &Expr,
+        resolve_cell: &F,
+    ) -> Result<Quantity, EvalError>
+    where
+        F: Fn(&ColumnRef) -> Option<Quantity>,
+    {
         match op {
             BinOp::Add => self
-                .eval(lhs)?
-                .checked_add(self.eval(rhs)?)
+                .eval_with(lhs, resolve_cell)?
+                .checked_add(self.eval_with(rhs, resolve_cell)?)
                 .map_err(EvalError::Unit),
             BinOp::Sub => self
-                .eval(lhs)?
-                .checked_sub(self.eval(rhs)?)
+                .eval_with(lhs, resolve_cell)?
+                .checked_sub(self.eval_with(rhs, resolve_cell)?)
                 .map_err(EvalError::Unit),
-            BinOp::Mul => Ok(self.eval(lhs)? * self.eval(rhs)?),
-            BinOp::Div => Ok(self.eval(lhs)? / self.eval(rhs)?),
+            BinOp::Mul => {
+                Ok(self.eval_with(lhs, resolve_cell)? * self.eval_with(rhs, resolve_cell)?)
+            }
+            BinOp::Div => {
+                Ok(self.eval_with(lhs, resolve_cell)? / self.eval_with(rhs, resolve_cell)?)
+            }
             BinOp::Pow => {
-                let base = self.eval(lhs)?;
-                let exp = self.eval(rhs)?;
+                let base = self.eval_with(lhs, resolve_cell)?;
+                let exp = self.eval_with(rhs, resolve_cell)?;
                 if !exp.is_scalar() {
                     return Err(EvalError::ExponentNotScalar);
                 }
@@ -120,10 +145,18 @@ impl Evaluator {
         }
     }
 
-    fn eval_call(&self, name: &str, args: &[Expr]) -> Result<Quantity, EvalError> {
+    fn eval_call_with<F>(
+        &self,
+        name: &str,
+        args: &[Expr],
+        resolve_cell: &F,
+    ) -> Result<Quantity, EvalError>
+    where
+        F: Fn(&ColumnRef) -> Option<Quantity>,
+    {
         let mut vals = Vec::with_capacity(args.len());
         for a in args {
-            vals.push(self.eval(a)?);
+            vals.push(self.eval_with(a, resolve_cell)?);
         }
         match name {
             "sqrt" => {
@@ -207,6 +240,15 @@ mod tests {
     }
 
     #[test]
+    fn cell_ref_outside_table_is_an_error() {
+        let ev = Evaluator::new();
+        let e = Expr::CellRef(ColumnRef::Current {
+            col: "H".to_string(),
+        });
+        assert!(matches!(ev.eval(&e), Err(EvalError::UnresolvedCell(_))));
+    }
+
+    #[test]
     fn add_with_mismatched_dimensions_fails() {
         let mut ev = Evaluator::new();
         let length = UnitExpr {
@@ -230,11 +272,26 @@ mod tests {
     #[test]
     fn sqrt_handles_fractional_dimensions() {
         let ev = Evaluator::new();
-        // sqrt of a length^2 quantity -> length.
         let e = Expr::Call {
             name: "sqrt".to_string(),
             args: vec![num(4.0)],
         };
         assert!((ev.eval(&e).unwrap().magnitude - 2.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn eval_with_resolves_cells() {
+        let ev = Evaluator::new();
+        let e = Expr::Binary {
+            op: BinOp::Mul,
+            lhs: Box::new(Expr::CellRef(ColumnRef::Current { col: "H".into() })),
+            rhs: Box::new(num(2.0)),
+        };
+        let resolver = |r: &ColumnRef| match r {
+            ColumnRef::Current { col } if col == "H" => Some(Quantity::scalar(3.0)),
+            _ => None,
+        };
+        let q = ev.eval_with(&e, &resolver).unwrap();
+        assert!((q.magnitude - 6.0).abs() < 1e-12);
     }
 }

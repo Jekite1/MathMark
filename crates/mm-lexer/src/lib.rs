@@ -7,6 +7,10 @@ use mm_util::{SourceId, Span};
 pub enum TokenKind {
     Number(f64),
     Ident(String),
+    /// An absolute cell reference such as `A2` (letters followed by digits).
+    CellRef(String),
+    /// The `@` prefix for a row-relative column reference (`@H`).
+    At,
     Plus,
     Minus,
     Star,
@@ -78,8 +82,13 @@ pub fn lex(input: &str, base: usize) -> Vec<Token> {
                 input.len()
             };
             let text = &input[start..end];
+            let kind = if is_cell_ref(text) {
+                TokenKind::CellRef(text.to_string())
+            } else {
+                TokenKind::Ident(text.to_string())
+            };
             tokens.push(Token {
-                kind: TokenKind::Ident(text.to_string()),
+                kind,
                 span: Span::new(source, (base + start) as u32, (base + end) as u32),
             });
             continue;
@@ -103,6 +112,7 @@ pub fn lex(input: &str, base: usize) -> Vec<Token> {
             '/' => TokenKind::Slash,
             '^' => TokenKind::Caret,
             '=' => TokenKind::Eq,
+            '@' => TokenKind::At,
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,
             ',' => TokenKind::Comma,
@@ -152,6 +162,17 @@ fn lex_number(chars: &[(usize, char)], start: usize) -> usize {
     i
 }
 
+/// True when `text` looks like an absolute cell reference (`A2`): one or more
+/// ASCII letters followed by one or more ASCII digits.
+fn is_cell_ref(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+        i += 1;
+    }
+    i > 0 && i < bytes.len() && bytes[i..].iter().all(|b| b.is_ascii_digit())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,7 +200,6 @@ mod tests {
         assert_eq!(toks.len(), 2);
         assert!(matches!(toks[0].kind, TokenKind::Number(v) if v == 12.5));
         assert!(matches!(&toks[1].kind, TokenKind::Ident(s) if s == "m"));
-        // 'm' starts after "12.5 " (5 bytes).
         assert_eq!(toks[1].span.start, 5);
         assert_eq!(toks[1].span.end, 6);
     }
@@ -194,6 +214,24 @@ mod tests {
         assert!(matches!(toks[3], TokenKind::Number(v) if v == 3.0));
         assert_eq!(toks[4], TokenKind::Slash);
         assert!(matches!(&toks[5], TokenKind::Ident(s) if s == "s"));
+    }
+
+    #[test]
+    fn tokenizes_cell_references() {
+        let toks = kinds("A2 + @H");
+        assert_eq!(toks.len(), 4);
+        assert!(matches!(&toks[0], TokenKind::CellRef(s) if s == "A2"));
+        assert_eq!(toks[1], TokenKind::Plus);
+        assert_eq!(toks[2], TokenKind::At);
+        assert!(matches!(&toks[3], TokenKind::Ident(s) if s == "H"));
+    }
+
+    #[test]
+    fn distinguishes_variables_from_cell_refs() {
+        // "mu" (letters only) is an Ident; "A2" (letters + digits) is a CellRef.
+        let toks = kinds("mu A2");
+        assert!(matches!(&toks[0], TokenKind::Ident(s) if s == "mu"));
+        assert!(matches!(&toks[1], TokenKind::CellRef(s) if s == "A2"));
     }
 
     #[test]

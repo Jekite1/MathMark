@@ -21,7 +21,7 @@ The discharge through the weir is given by:
 
 ## 3. Discharge curve table Q = f(H)
 
-| Head H [m] | Discharge Q [m^3/s] | Velocity v [m/s] |
+| H [m] | Q [m^3/s] | v [m/s] |
 | :--- | :--- | :--- |
 | 0.5 | `= mu * b * sqrt(2 * g) * A2^(3/2)` | `= B2 / (b * A2)` |
 | 1.0 | `= mu * b * sqrt(2 * g) * A3^(3/2)` | `= B3 / (b * A3)` |

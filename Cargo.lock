@@ -15,6 +15,7 @@ version = "0.1.0"
 dependencies = [
  "mm-eval",
  "mm-parser",
+ "mm-table",
  "mm-text",
  "mm-util",
 ]
@@ -60,6 +61,12 @@ version = "0.1.0"
 [[package]]
 name = "mm-table"
 version = "0.1.0"
+dependencies = [
+ "mm-ast",
+ "mm-eval",
+ "mm-parser",
+ "mm-units",
+]
 
 [[package]]
 name = "mm-text"
