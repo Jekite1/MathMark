@@ -4,4 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Export emitters (Typst, LaTeX, HTML, SVG)."
+description = "Export emitters (SVG for now; Typst and LaTeX later)."
+
+[dependencies]
+mm-plot = { workspace = true }
+mm-units = { workspace = true }

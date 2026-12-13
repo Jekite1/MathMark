@@ -4,7 +4,7 @@
 //! (with `@col` and `A2` cell references). Headings, prose, fenced blocks and
 //! `@plot`/`@table` directives are recognized and skipped for now.
 
-use mm_ast::{BinOp, Cell, Column, ColumnRef, Definition, Document, Expr, Table};
+use mm_ast::{BinOp, Cell, Column, ColumnRef, Definition, Document, Expr, PlotSpec, Table};
 use mm_lexer::{lex, Token, TokenKind};
 use mm_units::{UnitExpr, UnitRegistry};
 use mm_util::{SourceId, Span};
@@ -64,6 +64,17 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
             if let Some(table) = parse_table(&registry, &block)? {
                 doc.tables.push(table);
             }
+            continue;
+        }
+
+        // Plot directive: `@plot(...)`.
+        if let Some(rest) = trimmed.strip_prefix("@plot") {
+            if let Some(inner) = directive_body(rest) {
+                doc.plots
+                    .push(parse_plot_directive(&registry, inner, offset)?);
+            }
+            offset += line_len;
+            i += 1;
             continue;
         }
 
@@ -129,6 +140,40 @@ fn parse_unit_str(registry: &UnitRegistry, text: &str) -> Result<UnitExpr, Parse
     let tokens = lex(text, 0);
     let mut parser = Parser::new(tokens, registry);
     parser.parse_unit_expr()
+}
+
+/// Extract the text between a leading `(` and the last `)`.
+fn directive_body(text: &str) -> Option<&str> {
+    let inner = text.trim().strip_prefix('(')?;
+    let close = inner.rfind(')')?;
+    Some(&inner[..close])
+}
+
+fn parse_plot_directive(
+    registry: &UnitRegistry,
+    text: &str,
+    base: usize,
+) -> Result<PlotSpec, ParseError> {
+    let tokens = lex(text, base);
+    let mut parser = Parser::new(tokens, registry);
+    let series = parser.parse_expr()?;
+    parser.expect(TokenKind::Comma, "expected ',' in plot directive")?;
+    let independent = parser.expect_ident("expected an independent variable")?;
+    parser.expect(TokenKind::Eq, "expected '=' in plot range")?;
+    let start = parser.parse_number()?;
+    parser.expect(TokenKind::Range, "expected '..' in plot range")?;
+    let end = parser.parse_number()?;
+    let unit = if parser.at_unit_start() {
+        Some(parser.parse_unit_expr()?)
+    } else {
+        None
+    };
+    Ok(PlotSpec {
+        series,
+        independent,
+        range: (start, end),
+        unit,
+    })
 }
 
 /// Split a single table row line into trimmed cells.
@@ -285,6 +330,17 @@ impl<'a> Parser<'a> {
                 Ok(name)
             }
             _ => Err(self.error(message)),
+        }
+    }
+
+    fn parse_number(&mut self) -> Result<f64, ParseError> {
+        match self.peek_kind().cloned() {
+            Some(TokenKind::Number(value)) => {
+                self.bump();
+                Ok(value)
+            }
+            Some(other) => Err(self.error(format!("expected a number, found {other:?}"))),
+            None => Err(self.error("expected a number, found end of input")),
         }
     }
 

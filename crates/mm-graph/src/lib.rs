@@ -62,16 +62,16 @@ impl Graph {
 
     /// Nodes in dependency order (dependencies before their dependents).
     pub fn topological_order(&self) -> Result<Vec<String>, GraphError> {
-        let mut in_degree: HashMap<&str, usize> = self
-            .deps
-            .keys()
-            .map(|k| (k.as_str(), 0usize))
-            .collect();
+        let mut in_degree: HashMap<&str, usize> =
+            self.deps.keys().map(|k| (k.as_str(), 0usize)).collect();
         let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
         for (node, deps) in &self.deps {
             for dep in deps {
                 *in_degree.entry(node.as_str()).or_insert(0) += 1;
-                dependents.entry(dep.as_str()).or_default().push(node.as_str());
+                dependents
+                    .entry(dep.as_str())
+                    .or_default()
+                    .push(node.as_str());
             }
         }
 
@@ -131,7 +131,10 @@ impl Graph {
         let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
         for (node, deps) in &self.deps {
             for dep in deps {
-                dependents.entry(dep.as_str()).or_default().push(node.as_str());
+                dependents
+                    .entry(dep.as_str())
+                    .or_default()
+                    .push(node.as_str());
             }
         }
         dependents

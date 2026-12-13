@@ -18,6 +18,7 @@ pub enum TokenKind {
     Caret,
     Eq,
     Arrow,
+    Range,
     LParen,
     RParen,
     Comma,
@@ -94,6 +95,17 @@ pub fn lex(input: &str, base: usize) -> Vec<Token> {
             continue;
         }
 
+        // Range `..`.
+        if c == '.' && i + 1 < chars.len() && chars[i + 1].1 == '.' {
+            let end = chars[i + 1].0 + 1;
+            tokens.push(Token {
+                kind: TokenKind::Range,
+                span: Span::new(source, (base + start) as u32, (base + end) as u32),
+            });
+            i += 2;
+            continue;
+        }
+
         // Arrow `->`.
         if c == '-' && i + 1 < chars.len() && chars[i + 1].1 == '>' {
             let end = chars[i + 1].0 + '>'.len_utf8();
@@ -140,10 +152,15 @@ fn lex_number(chars: &[(usize, char)], start: usize) -> usize {
     while i < chars.len() && chars[i].1.is_ascii_digit() {
         i += 1;
     }
+    // Only treat '.' as a decimal point when followed by a digit, so `0..3`
+    // lexes as Number(0) then Range rather than `0.`.
     if i < chars.len() && chars[i].1 == '.' {
-        i += 1;
-        while i < chars.len() && chars[i].1.is_ascii_digit() {
-            i += 1;
+        let after = i + 1;
+        if after < chars.len() && chars[after].1.is_ascii_digit() {
+            i = after;
+            while i < chars.len() && chars[i].1.is_ascii_digit() {
+                i += 1;
+            }
         }
     }
     if i < chars.len() && (chars[i].1 == 'e' || chars[i].1 == 'E') {

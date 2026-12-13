@@ -49,7 +49,7 @@ impl fmt::Display for EvalError {
 impl std::error::Error for EvalError {}
 
 /// Sequential evaluator: variables are bound in document order.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Evaluator {
     vars: HashMap<String, Quantity>,
 }
@@ -78,6 +78,18 @@ impl Evaluator {
         };
         self.vars.insert(def.name.clone(), value);
         Ok(value)
+    }
+
+    /// Evaluate an expression with `name` temporarily bound to `value`.
+    pub fn eval_override(
+        &self,
+        expr: &Expr,
+        name: &str,
+        value: Quantity,
+    ) -> Result<Quantity, EvalError> {
+        let mut ev = self.clone();
+        ev.define(name, value);
+        ev.eval(expr)
     }
 
     /// Evaluate an expression without any table-cell context.

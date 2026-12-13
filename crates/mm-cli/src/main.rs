@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mm_eval::Evaluator;
+use mm_export::svg;
 use mm_parser::parse_document;
+use mm_plot::sample;
 use mm_table::{evaluate, EvaluatedTable};
 use mm_text::Buffer;
 use mm_util::SourceId;
@@ -41,6 +43,10 @@ fn run() -> Result<(), CliError> {
         "table" => {
             let path = args.get(1).map(PathBuf::from).ok_or(CliError::Usage)?;
             cmd_table(path)
+        }
+        "plot" => {
+            let path = args.get(1).map(PathBuf::from).ok_or(CliError::Usage)?;
+            cmd_plot(path)
         }
         _ => cmd_stats(PathBuf::from(first)),
     }
@@ -82,6 +88,23 @@ fn cmd_table(path: PathBuf) -> Result<(), CliError> {
         let evaluated =
             evaluate(table, &ev).map_err(|e| CliError::Message(format!("table error: {e}")))?;
         print_table(&evaluated);
+    }
+    Ok(())
+}
+
+fn cmd_plot(path: PathBuf) -> Result<(), CliError> {
+    let text = read_file(&path)?;
+    let buffer = Buffer::new(SourceId(0), text.clone());
+    let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
+    let mut ev = Evaluator::new();
+    for def in &doc.definitions {
+        ev.eval_definition(def)
+            .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
+    }
+    for spec in &doc.plots {
+        let data = sample(spec, &doc.definitions, &ev)
+            .map_err(|e| CliError::Message(format!("plot error: {e}")))?;
+        println!("{}", svg(&data, 640.0, 420.0));
     }
     Ok(())
 }
@@ -157,6 +180,7 @@ fn print_usage() {
     println!("  mathmark <file.calc.md>         print buffer stats");
     println!("  mathmark eval <file.calc.md>    evaluate definitions");
     println!("  mathmark table <file.calc.md>   evaluate tables");
+    println!("  mathmark plot <file.calc.md>    render plots as SVG");
 }
 
 #[derive(Debug)]
@@ -178,7 +202,7 @@ impl CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CliError::Usage => write!(f, "usage: mathmark [eval|table] <file.calc.md>"),
+            CliError::Usage => write!(f, "usage: mathmark [eval|table|plot] <file.calc.md>"),
             CliError::Io { path, source } => {
                 write!(f, "cannot read '{}': {source}", path.display())
             }

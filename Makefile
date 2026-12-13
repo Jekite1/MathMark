@@ -23,6 +23,10 @@ weir:
 table:
 	$(CARGO) run -p mm-cli -- table fixtures/weir.calc.md
 
+# Render plots from the weir fixture as SVG.
+plot:
+	$(CARGO) run -p mm-cli -- plot fixtures/weir.calc.md
+
 fmt:
 	$(CARGO) fmt
 

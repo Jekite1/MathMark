@@ -81,9 +81,23 @@ pub enum Cell {
     Formula(Expr),
 }
 
-/// The document: definitions and tables in source order.
+/// A plot directive: `@plot(series, var = start..end [unit])`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlotSpec {
+    /// The series expression (may be `name(var)` sugar or a plain expression).
+    pub series: Expr,
+    /// The independent variable name.
+    pub independent: String,
+    /// The sampling range (start, end) in the independent variable's units.
+    pub range: (f64, f64),
+    /// Unit of the independent variable.
+    pub unit: Option<UnitExpr>,
+}
+
+/// The document: definitions, tables and plots in source order.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
     pub definitions: Vec<Definition>,
     pub tables: Vec<Table>,
+    pub plots: Vec<PlotSpec>,
 }

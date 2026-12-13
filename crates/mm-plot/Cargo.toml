@@ -4,4 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Plot specification parsing and series/axis evaluation."
+description = "Plot specification sampling and series/axis evaluation."
+
+[dependencies]
+mm-ast = { workspace = true }
+mm-units = { workspace = true }
+mm-eval = { workspace = true }
+
+[dev-dependencies]
+mm-parser = { workspace = true }
