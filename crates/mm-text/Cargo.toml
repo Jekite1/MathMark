@@ -1,0 +1,10 @@
+[package]
+name = "mm-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Source text buffer with byte-offset to line/column mapping."
+
+[dependencies]
+mm-util = { workspace = true }

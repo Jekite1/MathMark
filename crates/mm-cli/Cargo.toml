@@ -1,0 +1,15 @@
+[package]
+name = "mm-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "MathMark command-line interface."
+
+[[bin]]
+name = "mathmark"
+path = "src/main.rs"
+
+[dependencies]
+mm-util = { workspace = true }
+mm-text = { workspace = true }

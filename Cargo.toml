@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mm-util",
+    "crates/mm-text",
+    "crates/mm-units",
+    "crates/mm-ast",
+    "crates/mm-lexer",
+    "crates/mm-parser",
+    "crates/mm-eval",
+    "crates/mm-graph",
+    "crates/mm-table",
+    "crates/mm-plot",
+    "crates/mm-export",
+    "crates/mm-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Jekite1"]
+
+[workspace.dependencies]
+mm-util = { path = "crates/mm-util" }
+mm-text = { path = "crates/mm-text" }

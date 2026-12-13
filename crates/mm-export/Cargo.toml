@@ -1,0 +1,7 @@
+[package]
+name = "mm-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Export emitters (Typst, LaTeX, HTML, SVG)."
