@@ -24,3 +24,8 @@ authors = ["Jekite1"]
 [workspace.dependencies]
 mm-util = { path = "crates/mm-util" }
 mm-text = { path = "crates/mm-text" }
+mm-units = { path = "crates/mm-units" }
+mm-ast = { path = "crates/mm-ast" }
+mm-lexer = { path = "crates/mm-lexer" }
+mm-parser = { path = "crates/mm-parser" }
+mm-eval = { path = "crates/mm-eval" }

@@ -5,11 +5,16 @@ version = 4
 [[package]]
 name = "mm-ast"
 version = "0.1.0"
+dependencies = [
+ "mm-units",
+]
 
 [[package]]
 name = "mm-cli"
 version = "0.1.0"
 dependencies = [
+ "mm-eval",
+ "mm-parser",
  "mm-text",
  "mm-util",
 ]
@@ -17,6 +22,11 @@ dependencies = [
 [[package]]
 name = "mm-eval"
 version = "0.1.0"
+dependencies = [
+ "mm-ast",
+ "mm-parser",
+ "mm-units",
+]
 
 [[package]]
 name = "mm-export"
@@ -29,10 +39,19 @@ version = "0.1.0"
 [[package]]
 name = "mm-lexer"
 version = "0.1.0"
+dependencies = [
+ "mm-util",
+]
 
 [[package]]
 name = "mm-parser"
 version = "0.1.0"
+dependencies = [
+ "mm-ast",
+ "mm-lexer",
+ "mm-units",
+ "mm-util",
+]
 
 [[package]]
 name = "mm-plot"

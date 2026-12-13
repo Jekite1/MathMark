@@ -1,6 +1,6 @@
 CARGO ?= cargo
 
-.PHONY: build test run weir fmt clippy clean
+.PHONY: build test run eval weir fmt clippy clean
 
 build:
 	$(CARGO) build
@@ -11,7 +11,11 @@ test:
 run:
 	$(CARGO) run -p mm-cli -- $(ARGS)
 
-# Run the weir fixture through the CLI.
+# Evaluate definitions in the weir fixture.
+eval:
+	$(CARGO) run -p mm-cli -- eval fixtures/weir.calc.md
+
+# Print buffer stats for the weir fixture.
 weir:
 	$(CARGO) run -p mm-cli -- fixtures/weir.calc.md
 

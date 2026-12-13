@@ -5,3 +5,10 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 description = "Unit-aware expression evaluation with substitution and built-ins."
+
+[dependencies]
+mm-ast = { workspace = true }
+mm-units = { workspace = true }
+
+[dev-dependencies]
+mm-parser = { workspace = true }

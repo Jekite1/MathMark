@@ -13,3 +13,5 @@ path = "src/main.rs"
 [dependencies]
 mm-util = { workspace = true }
 mm-text = { workspace = true }
+mm-parser = { workspace = true }
+mm-eval = { workspace = true }

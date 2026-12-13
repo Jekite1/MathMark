@@ -1,3 +1,205 @@
-//! Formula tokenizer producing typed, spanned tokens for visual pills.
-//!
-//! Implemented in Iteration 1.
+//! Formula tokenizer producing typed, spanned tokens — the "pills" the frontend
+//! renders. Spans are byte offsets into the containing source.
+
+use mm_util::{SourceId, Span};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TokenKind {
+    Number(f64),
+    Ident(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Caret,
+    Eq,
+    Arrow,
+    LParen,
+    RParen,
+    Comma,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub span: Span,
+}
+
+/// Tokenize `input`, producing spans offset by `base` bytes.
+pub fn lex(input: &str, base: usize) -> Vec<Token> {
+    let chars: Vec<(usize, char)> = input.char_indices().collect();
+    let source = SourceId(0);
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+
+    while i < chars.len() {
+        let (pos, c) = chars[i];
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        let start = pos;
+
+        // Number literal.
+        if c.is_ascii_digit()
+            || (c == '.' && i + 1 < chars.len() && chars[i + 1].1.is_ascii_digit())
+        {
+            let end_i = lex_number(&chars, i);
+            let end = if end_i < chars.len() {
+                chars[end_i].0
+            } else {
+                input.len()
+            };
+            let text = &input[start..end];
+            if let Ok(value) = text.parse::<f64>() {
+                tokens.push(Token {
+                    kind: TokenKind::Number(value),
+                    span: Span::new(source, (base + start) as u32, (base + end) as u32),
+                });
+            }
+            i = end_i;
+            continue;
+        }
+
+        // Identifier (Unicode alphabetic start, alphanumeric + '_' continue).
+        if c == '_' || c.is_alphabetic() {
+            i += 1;
+            while i < chars.len() {
+                let (_, nc) = chars[i];
+                if nc.is_alphanumeric() || nc == '_' {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            let end = if i < chars.len() {
+                chars[i].0
+            } else {
+                input.len()
+            };
+            let text = &input[start..end];
+            tokens.push(Token {
+                kind: TokenKind::Ident(text.to_string()),
+                span: Span::new(source, (base + start) as u32, (base + end) as u32),
+            });
+            continue;
+        }
+
+        // Arrow `->`.
+        if c == '-' && i + 1 < chars.len() && chars[i + 1].1 == '>' {
+            let end = chars[i + 1].0 + '>'.len_utf8();
+            tokens.push(Token {
+                kind: TokenKind::Arrow,
+                span: Span::new(source, (base + start) as u32, (base + end) as u32),
+            });
+            i += 2;
+            continue;
+        }
+
+        let kind = match c {
+            '+' => TokenKind::Plus,
+            '-' => TokenKind::Minus,
+            '*' => TokenKind::Star,
+            '/' => TokenKind::Slash,
+            '^' => TokenKind::Caret,
+            '=' => TokenKind::Eq,
+            '(' => TokenKind::LParen,
+            ')' => TokenKind::RParen,
+            ',' => TokenKind::Comma,
+            _ => {
+                // Unknown character: skip for now (diagnostics come later).
+                i += 1;
+                continue;
+            }
+        };
+        let end = pos + c.len_utf8();
+        tokens.push(Token {
+            kind,
+            span: Span::new(source, (base + start) as u32, (base + end) as u32),
+        });
+        i += 1;
+    }
+
+    tokens
+}
+
+/// Consume a numeric literal (integer / decimal / scientific), returning the
+/// index just past it.
+fn lex_number(chars: &[(usize, char)], start: usize) -> usize {
+    let mut i = start;
+    while i < chars.len() && chars[i].1.is_ascii_digit() {
+        i += 1;
+    }
+    if i < chars.len() && chars[i].1 == '.' {
+        i += 1;
+        while i < chars.len() && chars[i].1.is_ascii_digit() {
+            i += 1;
+        }
+    }
+    if i < chars.len() && (chars[i].1 == 'e' || chars[i].1 == 'E') {
+        let mut k = i + 1;
+        if k < chars.len() && (chars[k].1 == '+' || chars[k].1 == '-') {
+            k += 1;
+        }
+        let mut kk = k;
+        while kk < chars.len() && chars[kk].1.is_ascii_digit() {
+            kk += 1;
+        }
+        if kk > k {
+            i = kk;
+        }
+    }
+    i
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(input: &str) -> Vec<TokenKind> {
+        lex(input, 0).into_iter().map(|t| t.kind).collect()
+    }
+
+    #[test]
+    fn tokenizes_weir_formula() {
+        let toks = kinds("mu * b * sqrt(2 * g) * H^(3/2)");
+        assert_eq!(toks.len(), 18);
+        assert!(matches!(&toks[0], TokenKind::Ident(s) if s == "mu"));
+        assert!(matches!(&toks[4], TokenKind::Ident(s) if s == "sqrt"));
+        assert!(matches!(&toks[5], TokenKind::LParen));
+        assert!(matches!(&toks[6], TokenKind::Number(v) if *v == 2.0));
+        assert!(matches!(&toks[8], TokenKind::Ident(s) if s == "g"));
+        assert!(matches!(&toks[11], TokenKind::Ident(s) if s == "H"));
+        assert!(matches!(&toks[12], TokenKind::Caret));
+    }
+
+    #[test]
+    fn tokenizes_quantity_with_unit_and_spans() {
+        let toks = lex("12.5 м", 0);
+        assert_eq!(toks.len(), 2);
+        assert!(matches!(toks[0].kind, TokenKind::Number(v) if v == 12.5));
+        assert!(matches!(&toks[1].kind, TokenKind::Ident(s) if s == "м"));
+        // 'м' is 2 bytes, starting after "12.5 " (5 bytes).
+        assert_eq!(toks[1].span.start, 5);
+        assert_eq!(toks[1].span.end, 7);
+    }
+
+    #[test]
+    fn tokenizes_arrow_and_unit_power() {
+        let toks = kinds("-> м^3/с");
+        assert_eq!(toks.len(), 6);
+        assert_eq!(toks[0], TokenKind::Arrow);
+        assert!(matches!(&toks[1], TokenKind::Ident(s) if s == "м"));
+        assert_eq!(toks[2], TokenKind::Caret);
+        assert!(matches!(toks[3], TokenKind::Number(v) if v == 3.0));
+        assert_eq!(toks[4], TokenKind::Slash);
+        assert!(matches!(&toks[5], TokenKind::Ident(s) if s == "с"));
+    }
+
+    #[test]
+    fn base_offset_shifts_spans() {
+        let toks = lex("b", 100);
+        assert_eq!(toks[0].span.start, 100);
+        assert_eq!(toks[0].span.end, 101);
+    }
+}

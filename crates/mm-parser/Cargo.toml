@@ -5,3 +5,9 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 description = "Document and formula parser producing the AST."
+
+[dependencies]
+mm-util = { workspace = true }
+mm-ast = { workspace = true }
+mm-lexer = { workspace = true }
+mm-units = { workspace = true }
