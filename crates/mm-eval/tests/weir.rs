@@ -22,5 +22,5 @@ fn weir_fixture_computes_discharge() {
 
     // ~79.26 m^3/s (the "79.31" in idea.md is rounded off).
     assert!((q.magnitude - 79.2569).abs() < 1e-3, "Q = {}", q.magnitude);
-    assert_eq!(q.unit.dim.to_string(), "м^3/с");
+    assert_eq!(q.unit.dim.to_string(), "m^3/s");
 }

@@ -2,7 +2,7 @@
 //!
 //! The model is algebraic: a [`Quantity`] is a magnitude together with a
 //! [`UnitExpr`] (a scale factor and a [`Dimension`]). Dimensions use fractional
-//! `f64` exponents so compound units like `м^3/с` and powers like `H^(3/2)`
+//! `f64` exponents so compound units like `m^3/s` and powers like `H^(3/2)`
 //! (`length^1.5`) are exact in the common cases.
 //!
 //! Affine temperature units (°C, °F) are intentionally *not* registered yet:
@@ -122,7 +122,7 @@ impl std::ops::Div for Dimension {
 
 impl fmt::Display for Dimension {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const BASE: [&str; DIM_COUNT] = ["м", "кг", "с", "А", "К", "моль", "кд"];
+        const BASE: [&str; DIM_COUNT] = ["m", "kg", "s", "A", "K", "mol", "cd"];
         let mut num: Vec<(&str, f64)> = Vec::new();
         let mut den: Vec<(&str, f64)> = Vec::new();
         for i in 0..DIM_COUNT {
@@ -396,7 +396,7 @@ impl Unit {
     }
 }
 
-/// A lookup table of unit symbols (Cyrillic and Latin).
+/// A lookup table of unit symbols.
 pub struct UnitRegistry {
     by_symbol: HashMap<String, Unit>,
 }
@@ -410,51 +410,30 @@ impl UnitRegistry {
         };
 
         // Base (coherent).
-        add("м", Dimension::length(), 1.0);
         add("m", Dimension::length(), 1.0);
-        add("кг", Dimension::mass(), 1.0);
         add("kg", Dimension::mass(), 1.0);
-        add("с", Dimension::time(), 1.0);
         add("s", Dimension::time(), 1.0);
-        add("А", Dimension::current(), 1.0);
         add("A", Dimension::current(), 1.0);
-        add("К", Dimension::temperature(), 1.0);
         add("K", Dimension::temperature(), 1.0);
-        add("моль", Dimension::amount(), 1.0);
         add("mol", Dimension::amount(), 1.0);
-        add("кд", Dimension::luminous_intensity(), 1.0);
         add("cd", Dimension::luminous_intensity(), 1.0);
 
         // Mass / length / time prefixes.
-        add("г", Dimension::mass(), 1e-3);
         add("g", Dimension::mass(), 1e-3);
-        add("т", Dimension::mass(), 1e3);
         add("t", Dimension::mass(), 1e3);
-        add("км", Dimension::length(), 1e3);
         add("km", Dimension::length(), 1e3);
-        add("см", Dimension::length(), 1e-2);
         add("cm", Dimension::length(), 1e-2);
-        add("мм", Dimension::length(), 1e-3);
         add("mm", Dimension::length(), 1e-3);
-        add("мин", Dimension::time(), 60.0);
         add("min", Dimension::time(), 60.0);
-        add("ч", Dimension::time(), 3600.0);
         add("h", Dimension::time(), 3600.0);
 
         // Derived.
-        add("л", Dimension::volume(), 1e-3);
         add("L", Dimension::volume(), 1e-3);
-        add("Н", Dimension::force(), 1.0);
         add("N", Dimension::force(), 1.0);
-        add("Па", Dimension::pressure(), 1.0);
         add("Pa", Dimension::pressure(), 1.0);
-        add("кПа", Dimension::pressure(), 1e3);
         add("kPa", Dimension::pressure(), 1e3);
-        add("Дж", Dimension::energy(), 1.0);
         add("J", Dimension::energy(), 1.0);
-        add("Вт", Dimension::power(), 1.0);
         add("W", Dimension::power(), 1.0);
-        add("Гц", Dimension::frequency(), 1.0);
         add("Hz", Dimension::frequency(), 1.0);
 
         UnitRegistry { by_symbol }
@@ -532,8 +511,8 @@ mod tests {
     #[test]
     fn dimension_display() {
         let dim = Dimension::volume() / Dimension::time();
-        assert_eq!(dim.to_string(), "м^3/с");
-        assert_eq!(Dimension::length().to_string(), "м");
+        assert_eq!(dim.to_string(), "m^3/s");
+        assert_eq!(Dimension::length().to_string(), "m");
         assert_eq!(Dimension::SCALAR.to_string(), "");
     }
 

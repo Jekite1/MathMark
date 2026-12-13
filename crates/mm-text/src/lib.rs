@@ -127,8 +127,8 @@ mod tests {
 
     #[test]
     fn unicode_column_counts_scalars_not_bytes() {
-        // 'м' is 2 bytes but 1 scalar value.
-        let b = Buffer::new(SourceId(0), "b = 12.5 м".to_string());
+        // '±' is 2 bytes but 1 scalar value.
+        let b = Buffer::new(SourceId(0), "b = 12.5 ±".to_string());
         let m_byte = "b = 12.5 ".len(); // 9
         assert_eq!(b.line_col(m_byte), (1, 10));
         assert_eq!(b.offset(1, 10), Some(m_byte));

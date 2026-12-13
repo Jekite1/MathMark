@@ -175,25 +175,25 @@ mod tests {
 
     #[test]
     fn tokenizes_quantity_with_unit_and_spans() {
-        let toks = lex("12.5 м", 0);
+        let toks = lex("12.5 m", 0);
         assert_eq!(toks.len(), 2);
         assert!(matches!(toks[0].kind, TokenKind::Number(v) if v == 12.5));
-        assert!(matches!(&toks[1].kind, TokenKind::Ident(s) if s == "м"));
-        // 'м' is 2 bytes, starting after "12.5 " (5 bytes).
+        assert!(matches!(&toks[1].kind, TokenKind::Ident(s) if s == "m"));
+        // 'm' starts after "12.5 " (5 bytes).
         assert_eq!(toks[1].span.start, 5);
-        assert_eq!(toks[1].span.end, 7);
+        assert_eq!(toks[1].span.end, 6);
     }
 
     #[test]
     fn tokenizes_arrow_and_unit_power() {
-        let toks = kinds("-> м^3/с");
+        let toks = kinds("-> m^3/s");
         assert_eq!(toks.len(), 6);
         assert_eq!(toks[0], TokenKind::Arrow);
-        assert!(matches!(&toks[1], TokenKind::Ident(s) if s == "м"));
+        assert!(matches!(&toks[1], TokenKind::Ident(s) if s == "m"));
         assert_eq!(toks[2], TokenKind::Caret);
         assert!(matches!(toks[3], TokenKind::Number(v) if v == 3.0));
         assert_eq!(toks[4], TokenKind::Slash);
-        assert!(matches!(&toks[5], TokenKind::Ident(s) if s == "с"));
+        assert!(matches!(&toks[5], TokenKind::Ident(s) if s == "s"));
     }
 
     #[test]
@@ -201,5 +201,15 @@ mod tests {
         let toks = lex("b", 100);
         assert_eq!(toks[0].span.start, 100);
         assert_eq!(toks[0].span.end, 101);
+    }
+
+    #[test]
+    fn unicode_ident_spans_are_byte_offsets() {
+        // 'λ' (Greek lambda) is 2 bytes but a single alphabetic character.
+        let toks = lex("λ", 0);
+        assert_eq!(toks.len(), 1);
+        assert!(matches!(&toks[0].kind, TokenKind::Ident(s) if s == "λ"));
+        assert_eq!(toks[0].span.start, 0);
+        assert_eq!(toks[0].span.end, 2);
     }
 }

@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn parses_definition_with_unit() {
-        let doc = parse_document("`b = 12.5 м`").unwrap();
+        let doc = parse_document("`b = 12.5 m`").unwrap();
         assert_eq!(doc.definitions.len(), 1);
         let def = &doc.definitions[0];
         assert_eq!(def.name, "b");
@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn parses_power_and_function() {
-        let doc = parse_document("`Q = mu * b * sqrt(2 * g) * H^(3/2) -> м^3/с`").unwrap();
+        let doc = parse_document("`Q = mu * b * sqrt(2 * g) * H^(3/2) -> m^3/s`").unwrap();
         let q = &doc.definitions[0];
         assert_eq!(q.name, "Q");
         assert!(q.target_unit.is_some());
