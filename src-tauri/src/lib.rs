@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::Emitter;
 
 use mm_ast::{Block, Definition};
 use mm_eval::Evaluator;
@@ -240,6 +242,57 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let open = MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
+            let save = MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?;
+            let file = Submenu::with_items(
+                app,
+                "File",
+                true,
+                &[
+                    &open,
+                    &save,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::quit(app, None)?,
+                ],
+            )?;
+            let edit = Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, None)?,
+                    &PredefinedMenuItem::redo(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &PredefinedMenuItem::cut(app, None)?,
+                    &PredefinedMenuItem::copy(app, None)?,
+                    &PredefinedMenuItem::paste(app, None)?,
+                    &PredefinedMenuItem::select_all(app, None)?,
+                ],
+            )?;
+            let window = Submenu::with_items(
+                app,
+                "Window",
+                true,
+                &[
+                    &PredefinedMenuItem::minimize(app, None)?,
+                    &PredefinedMenuItem::maximize(app, None)?,
+                    &PredefinedMenuItem::fullscreen(app, None)?,
+                ],
+            )?;
+            let menu = Menu::with_items(app, &[&file, &edit, &window])?;
+            app.set_menu(menu)?;
+            Ok(())
+        })
+        .on_menu_event(|app, event| match event.id().0.as_str() {
+            "open" => {
+                let _ = app.emit("menu-open", ());
+            }
+            "save" => {
+                let _ = app.emit("menu-save", ());
+            }
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![compute, load_file, store_file])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

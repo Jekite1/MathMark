@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import Editor from "./Editor.svelte";
   import Preview from "./Preview.svelte";
   import type { Projection } from "./types";
+
+  // macOS uses the native global menu (File > Open/Save) instead of buttons.
+  const isMac = navigator.userAgent.includes("Macintosh");
 
   type Mode = "source" | "split" | "sheet";
   const MODES: { id: Mode; label: string }[] = [
@@ -91,13 +96,22 @@
   }
 
   compute();
+
+  onMount(() => {
+    const unlisteners: (() => void)[] = [];
+    listen("menu-open", () => openFile()).then((fn) => unlisteners.push(fn));
+    listen("menu-save", () => saveFile()).then((fn) => unlisteners.push(fn));
+    return () => unlisteners.forEach((fn) => fn());
+  });
 </script>
 
 <div class="app">
   <header class="bar">
     <span class="brand">MathMark</span>
-    <button onclick={openFile}>Open</button>
-    <button onclick={saveFile}>Save</button>
+    {#if !isMac}
+      <button onclick={openFile}>Open</button>
+      <button onclick={saveFile}>Save</button>
+    {/if}
     <div class="modes">
       {#each MODES as m}
         <button

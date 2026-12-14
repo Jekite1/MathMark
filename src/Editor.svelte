@@ -9,6 +9,7 @@
   import { EditorView, Decoration, type DecorationSet } from "@codemirror/view";
   import { basicSetup } from "codemirror";
   import { markdown } from "@codemirror/lang-markdown";
+  import { search } from "@codemirror/search";
   import type { Pill, Diagnostic } from "./types";
 
   interface Props {
@@ -70,7 +71,7 @@
       parent: container,
       state: EditorState.create({
         doc: value,
-        extensions: [basicSetup, markdown(), updateListener, decoField],
+        extensions: [basicSetup, markdown(), search({ top: true }), updateListener, decoField],
       }),
     });
 
