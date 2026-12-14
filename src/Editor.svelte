@@ -34,6 +34,7 @@
     pills?: Pill[];
     diagnostics?: Diagnostic[];
     variables?: string[];
+    highlights?: { from: number; to: number }[];
     onInput?: (v: string) => void;
   }
 
@@ -42,6 +43,7 @@
     pills = [],
     diagnostics = [],
     variables = [],
+    highlights = [],
     onInput = () => {},
   }: Props = $props();
 
@@ -51,6 +53,7 @@
   const live = {
     variables: [] as string[],
     diagnostics: [] as Diagnostic[],
+    highlights: [] as { from: number; to: number }[],
   };
 
   function mathmarkCompletions(context: CompletionContext) {
@@ -86,27 +89,19 @@
     const ps = quickPills(doc, live.variables);
     const ranges: { from: number; to: number; deco: Decoration }[] = [];
     const len = doc.length;
+    const push = (from0: number, to0: number, deco: Decoration) => {
+      const from = Math.max(0, Math.min(len, from0));
+      const to = Math.max(from, Math.min(len, to0));
+      if (to > from) ranges.push({ from, to, deco });
+    };
     for (const p of ps) {
-      const from = Math.max(0, Math.min(len, p.start));
-      const to = Math.max(from, Math.min(len, p.end));
-      if (to > from) {
-        ranges.push({
-          from,
-          to,
-          deco: Decoration.mark({ class: `pill-${p.kind}` }),
-        });
-      }
+      push(p.start, p.end, Decoration.mark({ class: `pill-${p.kind}` }));
+    }
+    for (const h of live.highlights) {
+      push(h.from, h.to, Decoration.mark({ class: "cm-find-match" }));
     }
     for (const d of ds) {
-      const from = Math.max(0, Math.min(len, d.start));
-      const to = Math.max(from, Math.min(len, d.end));
-      if (to > from) {
-        ranges.push({
-          from,
-          to,
-          deco: Decoration.mark({ class: "cm-error" }),
-        });
-      }
+      push(d.start, d.end, Decoration.mark({ class: "cm-error" }));
     }
     ranges.sort((a, b) => a.from - b.from || a.to - b.to);
     const builder = new RangeSetBuilder<Decoration>();
@@ -149,6 +144,31 @@
 
   export function focus() {
     view?.focus();
+  }
+
+  /** Replace a range with text (used by find/replace). */
+  export function replaceRange(start: number, end: number, text: string) {
+    if (!view) return;
+    const len = view.state.doc.length;
+    const from = Math.max(0, Math.min(len, start));
+    const to = Math.max(from, Math.min(len, end));
+    view.dispatch({
+      changes: { from, to, insert: text },
+      selection: { anchor: from + text.length },
+      scrollIntoView: true,
+    });
+    view.focus();
+  }
+
+  /** Replace the current selection with text. */
+  export function replaceSelection(text: string) {
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    view.dispatch({
+      changes: { from, to, insert: text },
+      selection: { anchor: from + text.length },
+    });
+    view.focus();
   }
 
   /** Select and scroll to an offset range (used by the search bar). */
@@ -239,6 +259,8 @@
       { key: "End", run: always(cursorLineBoundaryForward) },
       { key: "Shift-Home", run: always(selectLineBoundaryBackward) },
       { key: "Shift-End", run: always(selectLineBoundaryForward) },
+      { key: "Mod-b", run: (v) => wrapSelectionOn(v, "**") },
+      { key: "Mod-i", run: (v) => wrapSelectionOn(v, "*") },
     ]),
   );
 
@@ -276,9 +298,33 @@
   }
 
   function wrapInCodeSpan() {
-    const { from, to, text } = selectedRange();
-    view.dispatch({ changes: { from, to, insert: `\`${text}\`` } });
+    wrapSelection("`");
+  }
+
+  function wrapBold() {
+    wrapSelection("**");
+  }
+
+  function wrapItalic() {
+    wrapSelection("*");
+  }
+
+  function wrapSelection(marker: string) {
+    wrapSelectionOn(view, marker);
     menu = null;
+  }
+
+  function wrapSelectionOn(v: EditorView, marker: string): boolean {
+    const { from, to } = v.state.selection.main;
+    const text = v.state.sliceDoc(from, to);
+    v.dispatch({ changes: { from, to, insert: `${marker}${text}${marker}` } });
+    v.dispatch({
+      selection: {
+        anchor: from + marker.length,
+        head: from + marker.length + text.length,
+      },
+    });
+    return true;
   }
 
   onMount(() => {
@@ -347,6 +393,7 @@
 
     live.variables = variables;
     live.diagnostics = diagnostics;
+    live.highlights = highlights;
     refresh();
   });
 
@@ -357,6 +404,11 @@
 
   $effect(() => {
     live.diagnostics = diagnostics;
+    if (view) refresh();
+  });
+
+  $effect(() => {
+    live.highlights = highlights;
     if (view) refresh();
   });
 
@@ -393,7 +445,9 @@
     <button onclick={paste}>Paste</button>
     <button onclick={selectAll}>Select All</button>
     <div class="sep"></div>
-    <button onclick={wrapInCodeSpan}>Wrap in code span</button>
+    <button onclick={wrapBold}>Bold <span class="kbd">⌘B</span></button>
+    <button onclick={wrapItalic}>Italic <span class="kbd">⌘I</span></button>
+    <button onclick={wrapInCodeSpan}>Inline code</button>
   </div>
 {/if}
 
@@ -405,6 +459,8 @@
   .editor :global(.cm-editor) {
     height: 100%;
     font-size: var(--editor-size, 14px);
+    background: var(--editor-bg, #fff);
+    color: var(--editor-text, #1a1a1a);
   }
   .editor :global(.cm-scroller) {
     font-family: var(--editor-font, ui-monospace, "SF Mono", Menlo, monospace);
@@ -412,6 +468,33 @@
   }
   .editor :global(.cm-content) {
     padding: 4px 0;
+  }
+  .editor :global(.cm-gutters) {
+    background: var(--editor-gutter, #f2f4f7);
+    color: var(--editor-gutter-text, #8a94a6);
+    border-right-color: var(--border, #e5e7eb);
+  }
+  .editor :global(.cm-activeLine) {
+    background: var(--editor-active, #f2f6ff);
+  }
+  .editor :global(.cm-activeLineGutter) {
+    background: var(--editor-active, #f2f6ff);
+  }
+  .editor :global(.cm-selectionBackground),
+  .editor :global(.cm-content ::selection) {
+    background: var(--editor-selection, #d5e2fb) !important;
+  }
+  .editor :global(.cm-cursor) {
+    border-left-color: var(--editor-text, #1a1a1a);
+  }
+  .editor :global(.cm-tooltip) {
+    background: var(--menu-bg, #fff);
+    border-color: var(--border, #e5e7eb);
+    color: var(--text, #1a1a1a);
+  }
+  .editor :global(.cm-tooltip-autocomplete > ul > li[aria-selected]) {
+    background: var(--editor-selection, #d5e2fb);
+    color: var(--editor-text, #1a1a1a);
   }
   /* Logical token styling (Numbers-like): structured tokens become quiet
      chips; numbers, operators and punctuation stay plain so the structure of
@@ -431,45 +514,45 @@
       border-color 0.12s;
   }
   .editor :global(.pill-number) {
-    color: #0f172a;
+    color: var(--pill-number, #0f172a);
     font-weight: 600;
   }
   .editor :global(.pill-operator) {
-    color: #94a3b8;
+    color: var(--pill-operator, #94a3b8);
     font-weight: 500;
   }
   .editor :global(.pill-punct) {
-    color: #cbd5e1;
+    color: var(--pill-punct, #cbd5e1);
   }
   .editor :global(.pill-variable) {
-    background: #f4f6fb;
-    color: #1e293b;
-    border: 1px solid #d8deea;
+    background: var(--pill-variable-bg, #f4f6fb);
+    color: var(--pill-variable-fg, #1e293b);
+    border: 1px solid var(--pill-variable-border, #d8deea);
   }
   .editor :global(.pill-function) {
-    background: #eef4ff;
-    color: #1d4ed8;
-    border: 1px solid #c7dbff;
+    background: var(--pill-function-bg, #eef4ff);
+    color: var(--pill-function-fg, #1d4ed8);
+    border: 1px solid var(--pill-function-border, #c7dbff);
     font-weight: 600;
   }
   .editor :global(.pill-unit) {
-    background: #eefaf2;
-    color: #047857;
-    border: 1px solid #c9ecd6;
+    background: var(--pill-unit-bg, #eefaf2);
+    color: var(--pill-unit-fg, #047857);
+    border: 1px solid var(--pill-unit-border, #c9ecd6);
     font-weight: 600;
   }
   .editor :global(.pill-cellref) {
-    background: #fff6ec;
-    color: #b45309;
-    border: 1px solid #f7d9b5;
+    background: var(--pill-cellref-bg, #fff6ec);
+    color: var(--pill-cellref-fg, #b45309);
+    border: 1px solid var(--pill-cellref-border, #f7d9b5);
     font-weight: 600;
   }
   .editor :global(.pill-string) {
-    background: #fffbea;
-    color: #a16207;
-    border: 1px solid #f5e7b8;
+    background: var(--pill-string-bg, #fffbea);
+    color: var(--pill-string-fg, #a16207);
+    border: 1px solid var(--pill-string-border, #f5e7b8);
   }
-  /* Soft pill style: no borders, lighter fills */
+  /* Soft pill style: no borders */
   :global(.pill-soft .cm-editor .pill-variable),
   :global(.pill-soft .cm-editor .pill-function),
   :global(.pill-soft .cm-editor .pill-unit),
@@ -478,19 +561,7 @@
     border-color: transparent;
     font-weight: 500;
   }
-  :global(.pill-soft .cm-editor .pill-function) {
-    background: #f2f6ff;
-  }
-  :global(.pill-soft .cm-editor .pill-unit) {
-    background: #f0faf4;
-  }
-  :global(.pill-soft .cm-editor .pill-cellref) {
-    background: #fff8f0;
-  }
-  :global(.pill-soft .cm-editor .pill-string) {
-    background: #fffcf0;
-  }
-  /* Outline pill style: transparent chips with colored outlines */
+  /* Outline pill style: transparent chips */
   :global(.pill-outline .cm-editor .pill-variable),
   :global(.pill-outline .cm-editor .pill-function),
   :global(.pill-outline .cm-editor .pill-unit),
@@ -498,39 +569,9 @@
   :global(.pill-outline .cm-editor .pill-string) {
     background: transparent;
   }
-  :global(.theme-dark .pill-number) {
-    color: #e6e9ef;
-  }
-  :global(.theme-dark .pill-operator) {
-    color: #8b95a5;
-  }
-  :global(.theme-dark .pill-punct) {
-    color: #5a6472;
-  }
-  :global(.theme-dark .pill-variable) {
-    background: #2a2f3a;
-    color: #dde3ee;
-    border-color: #3a4250;
-  }
-  :global(.theme-dark .pill-function) {
-    background: #1e2c47;
-    color: #9dc0ff;
-    border-color: #2f4468;
-  }
-  :global(.theme-dark .pill-unit) {
-    background: #143124;
-    color: #7cd4a8;
-    border-color: #27573c;
-  }
-  :global(.theme-dark .pill-cellref) {
-    background: #332514;
-    color: #f3c58f;
-    border-color: #5b4226;
-  }
-  :global(.theme-dark .pill-string) {
-    background: #322d18;
-    color: #e8d48a;
-    border-color: #57492a;
+  .editor :global(.cm-find-match) {
+    background: var(--find-match, rgba(250, 204, 21, 0.35));
+    border-radius: 2px;
   }
   .editor :global(.cm-error) {
     text-decoration: underline wavy #e11;
@@ -546,7 +587,14 @@
     padding: 4px;
     display: flex;
     flex-direction: column;
-    min-width: 170px;
+    min-width: 180px;
+    color: var(--text, #1a1a1a);
+  }
+  .ctx-menu .kbd {
+    margin-left: 14px;
+    color: var(--muted, #888);
+    font-size: 11px;
+    font-family: ui-monospace, monospace;
   }
   .ctx-menu button {
     border: none;

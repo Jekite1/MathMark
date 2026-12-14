@@ -2,7 +2,9 @@
   import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open, save } from "@tauri-apps/plugin-dialog";
+  import { themeById } from "./themes";
   import Editor from "./Editor.svelte";
   import Preview from "./Preview.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
@@ -76,9 +78,25 @@
     );
   }
 
-  function toggleTheme() {
-    settings.theme = settings.theme === "dark" ? "light" : "dark";
+  function cycleTheme() {
+    settings.theme = activeTheme.native === "dark" ? "light" : "dark";
   }
+
+  const activeTheme = $derived(themeById(settings.theme));
+  const themeVars = $derived(
+    Object.entries(activeTheme.vars)
+      .map(([k, v]) => `${k}:${v}`)
+      .join(";"),
+  );
+
+  $effect(() => {
+    const win = getCurrentWindow();
+    try {
+      win.setTheme(activeTheme.native === "dark" ? "dark" : "light");
+    } catch {
+      // window API unavailable (e.g. plain browser preview)
+    }
+  });
 
   let projection = $state<Projection>({
     blocks: [],
@@ -245,6 +263,8 @@
   // ---- Find bar ----------------------------------------------------------
   let showFind = $state(false);
   let findQuery = $state("");
+  let findReplace = $state("");
+  let findCase = $state(false);
   let findIndex = $state(0);
   let findInput: HTMLInputElement | undefined = $state();
 
@@ -278,12 +298,12 @@
   });
 
   const findMatches = $derived.by<FindMatch[]>(() => {
-    const q = findQuery.trim();
+    const q = findQuery;
     if (!q) return [];
-    const needle = q.toLowerCase();
+    const needle = findCase ? q : q.toLowerCase();
     const seen = new Map<number, FindMatch>();
     for (const e of searchEntries) {
-      const text = e.text.toLowerCase();
+      const text = findCase ? e.text : e.text.toLowerCase();
       let idx = 0;
       while (seen.size < 500) {
         const i = text.indexOf(needle, idx);
@@ -325,6 +345,26 @@
     editor?.focus();
   }
 
+  async function replaceCurrent() {
+    const ms = findMatches;
+    if (!ms.length) return;
+    const m = ms[Math.min(findIndex, ms.length - 1)];
+    editor?.replaceRange(m.start, m.end, findReplace);
+    await tick();
+    if (findIndex >= findMatches.length) findIndex = Math.max(0, findMatches.length - 1);
+    jumpToMatch(0);
+  }
+
+  function replaceAll() {
+    const ms = [...findMatches].sort((a, b) => b.start - a.start);
+    let text = source;
+    for (const m of ms) {
+      text = text.slice(0, m.start) + findReplace + text.slice(m.end);
+    }
+    source = text;
+    compute();
+  }
+
   compute();
 
   onMount(() => {
@@ -343,7 +383,7 @@
     listenTo("menu-font-increase", () => adjustFont(1));
     listenTo("menu-font-decrease", () => adjustFont(-1));
     listenTo("menu-font-reset", () => (settings.outputFontSize = DEFAULT_SETTINGS.outputFontSize));
-    listenTo("menu-theme-toggle", toggleTheme);
+    listenTo("menu-theme-toggle", cycleTheme);
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -385,11 +425,10 @@
 
 <div
   class="app"
-  class:theme-dark={settings.theme === "dark"}
   class:pill-soft={settings.pillStyle === "soft"}
   class:pill-outline={settings.pillStyle === "outline"}
   class:smooth-cursor={settings.smoothCursor}
-  style={`--output-font:${settings.outputFont};--output-size:${settings.outputFontSize}px;--editor-size:${settings.editorFontSize}px;--editor-font:${settings.editorFont}`}
+  style={`${themeVars};--output-font:${settings.outputFont};--output-size:${settings.outputFontSize}px;--editor-size:${settings.editorFontSize}px;--editor-font:${settings.editorFont}`}
 >
   <header class="bar">
     <span class="brand">MathMark</span>
@@ -420,25 +459,14 @@
     <button class="tool-btn" title="Create a table" onclick={() => (showTableBuilder = true)}>
       ▦ Table
     </button>
-    <button class="tool-btn" title="Find in document (⌘F)" onclick={openFind}>
-      ⌕ Find
-    </button>
     <span class="vsep"></span>
-    <div class="font-controls" title="Output font and size">
+    <div class="font-controls" title="Output font">
       <select class="font-select" aria-label="Output font" bind:value={settings.outputFont}>
         {#each FONT_OPTIONS as font}
           <option value={font.value}>{font.label}</option>
         {/each}
       </select>
-      <div class="size-stepper">
-        <button type="button" title="Smaller output text" onclick={() => adjustFont(-1)}>A−</button>
-        <span>{settings.outputFontSize}</span>
-        <button type="button" title="Larger output text" onclick={() => adjustFont(1)}>A+</button>
-      </div>
     </div>
-    <button class="tool-btn" title="Toggle theme" onclick={toggleTheme}>
-      {settings.theme === "dark" ? "☀" : "☾"}
-    </button>
     {#if !isMac}
       <button class="settings-btn" title="Settings" onclick={() => (showSettings = true)}>
         ⚙
@@ -460,6 +488,7 @@
           value={source}
           pills={projection.pills}
           diagnostics={projection.diagnostics}
+          highlights={showFind ? findMatches.map((m) => ({ from: m.start, to: m.end })) : []}
           variables={projection.blocks
             .filter((b) => b.type === "definition")
             .map((b) => b.name)}
@@ -498,28 +527,56 @@
 
     {#if showFind}
       <div class="find-bar" role="presentation" onclick={(e) => e.stopPropagation()}>
-        <input
-          bind:this={findInput}
-          bind:value={findQuery}
-          placeholder="Find in document…"
-          spellcheck="false"
-          oninput={onFindInput}
-          onkeydown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              jumpToMatch(e.shiftKey ? -1 : 1);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              closeFind();
-            }
-          }}
-        />
-        <span class="find-count">
-          {findMatches.length ? `${findIndex + 1}/${findMatches.length}` : "0/0"}
-        </span>
-        <button type="button" title="Previous (Shift+Enter)" onclick={() => jumpToMatch(-1)}>↑</button>
-        <button type="button" title="Next (Enter)" onclick={() => jumpToMatch(1)}>↓</button>
-        <button type="button" title="Close (Esc)" onclick={closeFind}>✕</button>
+        <div class="find-row">
+          <input
+            bind:this={findInput}
+            bind:value={findQuery}
+            placeholder="Find…"
+            spellcheck="false"
+            oninput={onFindInput}
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                jumpToMatch(e.shiftKey ? -1 : 1);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                closeFind();
+              }
+            }}
+          />
+          <span class="find-count">
+            {findMatches.length ? `${findIndex + 1}/${findMatches.length}` : "0/0"}
+          </span>
+          <button
+            type="button"
+            class:on={findCase}
+            title="Match case"
+            onclick={() => (findCase = !findCase)}
+          >
+            Aa
+          </button>
+          <button type="button" title="Previous (Shift+Enter)" onclick={() => jumpToMatch(-1)}>↑</button>
+          <button type="button" title="Next (Enter)" onclick={() => jumpToMatch(1)}>↓</button>
+          <button type="button" title="Close (Esc)" onclick={closeFind}>✕</button>
+        </div>
+        <div class="find-row">
+          <input
+            bind:value={findReplace}
+            placeholder="Replace…"
+            spellcheck="false"
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                replaceCurrent();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                closeFind();
+              }
+            }}
+          />
+          <button type="button" title="Replace current" onclick={replaceCurrent}>Replace</button>
+          <button type="button" title="Replace all" onclick={replaceAll}>All</button>
+        </div>
       </div>
     {/if}
   </div>
@@ -608,25 +665,6 @@
     background: var(--bg);
     color: var(--text);
   }
-  .app.theme-dark {
-    --bg: #14161a;
-    --panel: #1b1e24;
-    --panel-alt: #1f232a;
-    --border: #303642;
-    --border-soft: #262b34;
-    --text: #e6e9ef;
-    --muted: #9aa3b2;
-    --hover: #262b34;
-    --hover-soft: #232a36;
-    --input-bg: #20242c;
-    --menu-bg: #20242c;
-    --table-head-bg: #1f2530;
-    --table-group-bg: #24304a;
-    --table-zebra: #191d24;
-    --table-hover: #232c3b;
-    --table-edit-hover: #2a3a55;
-    --result-color: #6ee7b7;
-  }
   .bar {
     display: flex;
     align-items: center;
@@ -711,32 +749,7 @@
     background: var(--panel);
     color: var(--text);
   }
-  .size-stepper {
-    display: flex;
-    align-items: center;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    overflow: hidden;
-    background: var(--panel);
-  }
-  .size-stepper button {
-    border: none;
-    background: none;
-    color: var(--text);
-    padding: 3px 6px;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .size-stepper button:hover {
-    background: var(--hover);
-  }
-  .size-stepper span {
-    font-size: 11.5px;
-    min-width: 20px;
-    text-align: center;
-    color: var(--muted);
-    font-family: ui-monospace, monospace;
-  }
+
   .path {
     margin-left: auto;
     color: var(--muted);
@@ -798,22 +811,33 @@
     right: 18px;
     z-index: 130;
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 3px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 8px;
     box-shadow: 0 6px 22px rgba(15, 23, 42, 0.18);
     padding: 4px 5px;
+    min-width: 300px;
   }
-  .find-bar input {
-    width: 210px;
+  .find-row {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .find-row input {
+    flex: 1;
+    width: 160px;
     border: none;
     outline: none;
     background: transparent;
     color: var(--text);
     font-size: 13px;
     padding: 3px 5px;
+  }
+  .find-row + .find-row {
+    border-top: 1px solid var(--border-soft, #eee);
+    padding-top: 3px;
   }
   .find-count {
     font-size: 11px;
@@ -833,6 +857,11 @@
   }
   .find-bar button:hover {
     background: var(--hover);
+  }
+  .find-bar button.on {
+    background: var(--hover-soft);
+    color: var(--accent, #2563eb);
+    font-weight: 700;
   }
   .popover {
     position: fixed;
@@ -916,34 +945,8 @@
       left 80ms ease-out,
       top 80ms ease-out;
   }
-  .app.theme-dark :global(.cm-editor) {
-    background: var(--panel);
-    color: var(--text);
-  }
-  .app.theme-dark :global(.cm-gutters) {
-    background: var(--panel-alt);
-    color: #6b7280;
-    border-right-color: var(--border);
-  }
-  .app.theme-dark :global(.cm-activeLine),
-  .app.theme-dark :global(.cm-activeLineGutter) {
-    background: #232a36;
-  }
-  .app.theme-dark :global(.cm-cursor) {
-    border-left-color: var(--text);
-  }
-  .app.theme-dark :global(.cm-tooltip) {
-    background: var(--menu-bg);
-    border-color: var(--border);
-    color: var(--text);
-  }
-  .app.theme-dark :global(.cm-tooltip-autocomplete > ul > li[aria-selected]) {
-    background: #2c3950;
-    color: #fff;
-  }
-  .app.theme-dark :global(.cm-panels) {
-    background: var(--panel);
-    color: var(--text);
-    border-color: var(--border);
+  :global(.katex) {
+    overflow: visible;
+    padding: 0 0.04em;
   }
 </style>

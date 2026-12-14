@@ -5,9 +5,12 @@ export interface FontOption {
 
 export const FONT_OPTIONS: FontOption[] = [
   {
-    label: "Math Serif (Cambria / STIX)",
-    value:
-      '"Cambria Math", "STIX Two Math", "Latin Modern Math", "Times New Roman", Georgia, serif',
+    label: "System UI (SF Pro)",
+    value: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif',
+  },
+  {
+    label: "New York",
+    value: '"New York", Georgia, serif',
   },
   {
     label: "Georgia",
@@ -15,35 +18,34 @@ export const FONT_OPTIONS: FontOption[] = [
   },
   {
     label: "Palatino",
-    value: '"Palatino Linotype", Palatino, "Book Antiqua", serif',
+    value: '"Palatino", "Palatino Linotype", "Book Antiqua", serif',
   },
   {
-    label: "System Sans",
-    value:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+    label: "Times New Roman",
+    value: '"Times New Roman", Times, serif',
   },
   {
-    label: "Menlo (monospace)",
-    value: 'Menlo, Monaco, "SF Mono", ui-monospace, monospace',
+    label: "Avenir Next",
+    value: '"Avenir Next", "Helvetica Neue", Arial, sans-serif',
   },
   {
-    label: "Charter",
-    value: '"Charter", "Bitstream Charter", "Sitka Text", Cambria, serif',
+    label: "SF Mono",
+    value: '"SF Mono", ui-monospace, Menlo, monospace',
+  },
+  {
+    label: "Menlo",
+    value: 'Menlo, Monaco, ui-monospace, monospace',
   },
 ];
 
 export const EDITOR_FONT_OPTIONS: FontOption[] = [
   {
-    label: "System Mono",
+    label: "System Mono (SF Mono)",
     value: 'ui-monospace, "SF Mono", Menlo, Monaco, monospace',
   },
   {
     label: "Menlo / Monaco",
-    value: 'Menlo, Monaco, "SF Mono", monospace',
-  },
-  {
-    label: "JetBrains Mono (if installed)",
-    value: '"JetBrains Mono", "Fira Code", ui-monospace, monospace',
+    value: 'Menlo, Monaco, ui-monospace, monospace',
   },
   {
     label: "System Sans",
@@ -53,9 +55,12 @@ export const EDITOR_FONT_OPTIONS: FontOption[] = [
     label: "Georgia",
     value: 'Georgia, "Times New Roman", serif',
   },
+  {
+    label: "New York",
+    value: '"New York", Georgia, serif',
+  },
 ];
 
-export type ThemeMode = "light" | "dark";
 export type PillStyle = "vivid" | "soft" | "outline";
 
 export interface AppSettings {
@@ -64,7 +69,7 @@ export interface AppSettings {
   editorFontSize: number;
   editorFont: string;
   showSubstituted: boolean;
-  theme: ThemeMode;
+  theme: string;
   pillStyle: PillStyle;
   smoothCursor: boolean;
   splitRatio: number;
@@ -93,7 +98,7 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    const theme: ThemeMode = parsed.theme === "dark" ? "dark" : "light";
+    const theme = typeof parsed.theme === "string" ? parsed.theme : "light";
     const pillStyle: PillStyle =
       parsed.pillStyle === "soft" || parsed.pillStyle === "outline"
         ? parsed.pillStyle

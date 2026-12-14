@@ -66,6 +66,14 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+fn axis_label(axis: &mm_plot::Axis) -> String {
+    if axis.unit.is_scalar() {
+        axis.label.clone()
+    } else {
+        format!("{} [{}]", axis.label, axis.unit)
+    }
+}
+
 /// Render an evaluated table as a flat Typst table.
 pub fn typst_table(table: &EvaluatedTable) -> String {
     let ncols = table.columns.len();
@@ -427,7 +435,7 @@ pub fn svg(plot: &PlotData, width: f64, height: f64) -> String {
     out.push_str(&format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n"
     ));
-    out.push_str("  <style>text{font-family:system-ui;font-size:11px;fill:#444}.axis{stroke:#888;stroke-width:1}.tick{stroke:#ccc;stroke-width:1}.line{fill:none;stroke:#2563eb;stroke-width:2}</style>\n");
+    out.push_str("  <style>text{font-family:system-ui;font-size:11px;fill:#444}.axis{stroke:#888;stroke-width:1}.tick{stroke:#ccc;stroke-width:1}.line{fill:none;stroke:#2563eb;stroke-width:2}.dot{fill:#2563eb}</style>\n");
     out.push_str(&format!(
         "  <rect x=\"{pad_left}\" y=\"{pad_top}\" width=\"{plot_w}\" height=\"{plot_h}\" fill=\"none\" class=\"axis\"/>\n"
     ));
@@ -461,18 +469,20 @@ pub fn svg(plot: &PlotData, width: f64, height: f64) -> String {
         ));
     }
 
-    // Axis labels.
+    // Axis labels (with units when present).
+    let x_label = axis_label(&plot.x_axis);
+    let y_label = axis_label(&plot.y_axis);
     out.push_str(&format!(
         "  <text x=\"{}\" y=\"{}\" text-anchor=\"middle\">{}</text>\n",
         pad_left + plot_w / 2.0,
         height - 8.0,
-        plot.x_axis.label
+        escape(&x_label)
     ));
     out.push_str(&format!(
         "  <text x=\"16\" y=\"{}\" text-anchor=\"middle\" transform=\"rotate(-90 16 {})\">{}</text>\n",
         pad_top + plot_h / 2.0,
         pad_top + plot_h / 2.0,
-        plot.y_axis.label
+        escape(&y_label)
     ));
 
     // Series polyline.
@@ -486,6 +496,17 @@ pub fn svg(plot: &PlotData, width: f64, height: f64) -> String {
         "  <polyline points=\"{}\" class=\"line\"/>\n",
         points.join(" ")
     ));
+
+    // Point markers for small series (e.g. table-backed plots).
+    if plot.series.points.len() <= 30 {
+        for (x, y) in &plot.series.points {
+            out.push_str(&format!(
+                "  <circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"2.6\" class=\"dot\"/>\n",
+                sx(*x),
+                sy(*y)
+            ));
+        }
+    }
 
     out.push_str("</svg>\n");
     out

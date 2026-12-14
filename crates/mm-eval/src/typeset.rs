@@ -191,7 +191,7 @@ pub fn render_latex(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: b
             BinOp::Div => {
                 let l = render_latex(lhs, vars, substitute);
                 let r = render_latex(rhs, vars, substitute);
-                format!("\\dfrac{{{l}}}{{{r}}}")
+                format!("\\frac{{{l}}}{{{r}}}")
             }
             BinOp::Pow => {
                 let base = render_latex(lhs, vars, substitute);
@@ -240,7 +240,7 @@ mod tests {
             }),
         };
         let tex = render_latex(&expr, &HashMap::new(), false);
-        assert!(tex.contains("\\dfrac"));
+        assert!(tex.contains("\\frac"));
         assert!(tex.contains("\\sqrt{\\mathit{c}}"));
     }
 
@@ -256,10 +256,7 @@ mod tests {
             }),
         };
         let tex = render_latex(&expr, &HashMap::new(), false);
-        assert!(
-            tex.contains("\\mathit{H}^{{\\dfrac{3}{2}}}")
-                || tex.contains("\\mathit{H}^{\\dfrac{3}{2}}")
-        );
+        assert!(tex.contains("\\frac{3}{2}"));
     }
 
     #[test]

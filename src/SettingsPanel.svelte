@@ -4,8 +4,8 @@
     EDITOR_FONT_OPTIONS,
     type AppSettings,
     type PillStyle,
-    type ThemeMode,
   } from "./settings";
+  import { THEMES } from "./themes";
 
   let {
     settings = $bindable(),
@@ -17,10 +17,6 @@
     onClose?: () => void;
   } = $props();
 
-  const themes: { id: ThemeMode; label: string }[] = [
-    { id: "light", label: "Light" },
-    { id: "dark", label: "Dark" },
-  ];
   const pillStyles: { id: PillStyle; label: string }[] = [
     { id: "vivid", label: "Vivid" },
     { id: "soft", label: "Soft" },
@@ -46,20 +42,14 @@
     <div class="body">
       <section>
         <h3>Appearance</h3>
-        <div class="field">
-          <span>Theme</span>
-          <div class="segmented">
-            {#each themes as t}
-              <button
-                type="button"
-                class:active={settings.theme === t.id}
-                onclick={() => (settings.theme = t.id)}
-              >
-                {t.label}
-              </button>
+        <label class="field">
+          <span>Color theme</span>
+          <select bind:value={settings.theme}>
+            {#each THEMES as t}
+              <option value={t.id}>{t.label}</option>
             {/each}
-          </div>
-        </div>
+          </select>
+        </label>
         <label class="field">
           <span>Output font family</span>
           <select bind:value={settings.outputFont}>

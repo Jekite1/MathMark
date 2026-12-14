@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Projection } from "./types";
   import Table from "./Table.svelte";
-  import { tex, varTex } from "./math";
+  import { tex, texDisplay, varTex } from "./math";
 
   let {
     projection,
@@ -48,6 +48,18 @@
       node.setSelectionRange(node.value.length, node.value.length);
     });
   }
+
+  // Render the common inline markdown attributes inside prose.
+  function inlineMarkdown(s: string): string {
+    const esc = s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    return esc
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+  }
 </script>
 
 <div class="preview">
@@ -86,10 +98,10 @@
           title="Click to edit"
           onclick={() => startInline(block.start, block.end, block.text)}
         >
-          {block.text}
+          {@html inlineMarkdown(block.text)}
         </button>
       {:else}
-        <svelte:element this={`h${block.level}`}>{block.text}</svelte:element>
+        <svelte:element this={`h${block.level}`}>{@html inlineMarkdown(block.text)}</svelte:element>
       {/if}
     {:else if block.type === "paragraph"}
       {#if inline && inline.start === block.start && block.end > block.start}
@@ -117,10 +129,10 @@
           title="Click to edit"
           onclick={() => startInline(block.start, block.end, block.text)}
         >
-          {block.text}
+          {@html inlineMarkdown(block.text)}
         </button>
       {:else}
-        <p>{block.text}</p>
+        <p>{@html inlineMarkdown(block.text)}</p>
       {/if}
     {:else if block.type === "definition"}
       <button
@@ -135,17 +147,17 @@
           <div class="def-line">
             <span class="def-name">{@html varTex(block.name)}</span>
             <span class="eq">=</span>
-            <span class="math">{@html tex(block.formula)}</span>
+            <span class="math">{@html texDisplay(block.formula)}</span>
           </div>
           {#if showSubstituted}
             <div class="def-line sub">
               <span class="eq">=</span>
-              <span class="math">{@html tex(block.substituted ?? "")}</span>
+              <span class="math">{@html texDisplay(block.substituted ?? "")}</span>
             </div>
           {/if}
           <div class="def-line res">
             <span class="eq">=</span>
-            <span class="math result">{@html tex(block.value_latex)}</span>
+            <span class="math result">{@html texDisplay(block.value_latex)}</span>
           </div>
           {#if block.deps.length > 0}
             <div class="def-deps">uses {block.deps.join(", ")}</div>
@@ -154,7 +166,7 @@
           <div class="def-line">
             <span class="def-name">{@html varTex(block.name)}</span>
             <span class="eq">=</span>
-            <span class="math result">{@html tex(block.value_latex)}</span>
+            <span class="math result">{@html texDisplay(block.value_latex)}</span>
           </div>
         {/if}
       </button>
@@ -190,6 +202,21 @@
   p {
     margin: 0.4rem 0;
     color: var(--muted, #444);
+  }
+  :global(.preview strong) {
+    font-weight: 700;
+    color: var(--text, #1a1a1a);
+  }
+  :global(.preview em) {
+    font-style: italic;
+  }
+  :global(.preview code) {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.9em;
+    background: var(--panel-alt, #f3f4f6);
+    border: 1px solid var(--border-soft, #e8ecf2);
+    border-radius: 4px;
+    padding: 0.5px 4px;
   }
   .text-block {
     all: unset;
@@ -297,6 +324,11 @@
   }
   .def-line .math :global(.katex) {
     font-size: 1.06em;
+  }
+  .def-line .math :global(.katex-display) {
+    display: inline-block;
+    margin: 0;
+    text-align: left;
   }
   .def-line.sub {
     opacity: 0.58;
