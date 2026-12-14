@@ -2,7 +2,69 @@
 //! LaTeX emitters consume the same `PlotData` in later iterations.
 
 use mm_plot::PlotData;
+use mm_table::EvaluatedTable;
 use mm_units::format_number;
+
+/// Wrap a document body in a minimal standalone HTML page.
+pub fn page(title: &str, body: &str) -> String {
+    format!(
+        "<!doctype html>\n<html>\n<head><meta charset=\"utf-8\"><title>{title}</title>\
+<style>body{{font-family:system-ui;margin:2rem}}table{{border-collapse:collapse;margin:1rem 0}}\
+th,td{{border:1px solid #ccc;padding:4px 8px;text-align:right}}th{{background:#f5f5f5}}\
+</style></head>\n<body>\n<h1>{title}</h1>\n{body}\n</body>\n</html>\n"
+    )
+}
+
+/// Render an evaluated table as HTML, including multi-level headers (group
+/// `colspan`s are computed automatically — no manual merging).
+pub fn table_html(table: &EvaluatedTable) -> String {
+    let mut s = String::from("<table>\n");
+    for level in &table.header_levels {
+        s.push_str("<tr>");
+        let mut col = 0usize;
+        for group in level {
+            while col < group.start {
+                s.push_str("<th></th>");
+                col += 1;
+            }
+            s.push_str(&format!(
+                "<th colspan=\"{}\">{}</th>",
+                group.end - group.start,
+                escape(&group.label)
+            ));
+            col = group.end;
+        }
+        while col < table.columns.len() {
+            s.push_str("<th></th>");
+            col += 1;
+        }
+        s.push_str("</tr>\n");
+    }
+    s.push_str("<tr>");
+    for c in &table.columns {
+        let unit = c.unit.map(|u| format!(" [{}]", u.dim)).unwrap_or_default();
+        s.push_str(&format!("<th>{}{}</th>", escape(&c.name), escape(&unit)));
+    }
+    s.push_str("</tr>\n");
+    for row in &table.rows {
+        s.push_str("<tr>");
+        for cell in row {
+            match cell {
+                Some(q) => s.push_str(&format!("<td>{}</td>", escape(&q.to_string()))),
+                None => s.push_str("<td></td>"),
+            }
+        }
+        s.push_str("</tr>\n");
+    }
+    s.push_str("</table>\n");
+    s
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
 
 /// Render a plot as a standalone SVG document.
 pub fn svg(plot: &PlotData, width: f64, height: f64) -> String {

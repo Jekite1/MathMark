@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use mm_eval::Evaluator;
-use mm_export::svg;
+use mm_export::{page, svg, table_html};
 use mm_parser::parse_document;
 use mm_plot::sample;
 use mm_table::{evaluate, evaluate_generated, EvaluatedTable};
@@ -47,6 +47,10 @@ fn run() -> Result<(), CliError> {
         "plot" => {
             let path = args.get(1).map(PathBuf::from).ok_or(CliError::Usage)?;
             cmd_plot(path)
+        }
+        "export" => {
+            let path = args.get(1).map(PathBuf::from).ok_or(CliError::Usage)?;
+            cmd_export(path)
         }
         _ => cmd_stats(PathBuf::from(first)),
     }
@@ -111,6 +115,57 @@ fn cmd_plot(path: PathBuf) -> Result<(), CliError> {
             .map_err(|e| CliError::Message(format!("plot error: {e}")))?;
         println!("{}", svg(&data, 640.0, 420.0));
     }
+    Ok(())
+}
+
+fn cmd_export(path: PathBuf) -> Result<(), CliError> {
+    let text = read_file(&path)?;
+    let buffer = Buffer::new(SourceId(0), text.clone());
+    let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
+    let mut ev = Evaluator::new();
+
+    let mut definitions = Vec::new();
+    for def in &doc.definitions {
+        let value = ev
+            .eval_definition(def)
+            .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
+        definitions.push((def.name.clone(), value.to_string()));
+    }
+
+    let mut tables = Vec::new();
+    for t in &doc.tables {
+        tables.push(evaluate(t, &ev).map_err(|e| CliError::Message(format!("table error: {e}")))?);
+    }
+    for t in &doc.generated_tables {
+        tables.push(
+            evaluate_generated(t, &ev)
+                .map_err(|e| CliError::Message(format!("table error: {e}")))?,
+        );
+    }
+
+    let mut plots = Vec::new();
+    for spec in &doc.plots {
+        plots.push(
+            sample(spec, &doc.definitions, &ev).map_err(|e| CliError::Message(e.to_string()))?,
+        );
+    }
+
+    let mut body = String::new();
+    if !definitions.is_empty() {
+        body.push_str("<h2>Definitions</h2>\n<ul>\n");
+        for (name, value) in &definitions {
+            body.push_str(&format!("<li><code>{name}</code> = {value}</li>\n"));
+        }
+        body.push_str("</ul>\n");
+    }
+    for t in &tables {
+        body.push_str(&table_html(t));
+    }
+    for p in &plots {
+        body.push_str(&svg(p, 640.0, 420.0));
+    }
+
+    println!("{}", page("MathMark", &body));
     Ok(())
 }
 
@@ -195,6 +250,7 @@ fn print_usage() {
     println!("  mathmark eval <file.calc.md>    evaluate definitions");
     println!("  mathmark table <file.calc.md>   evaluate tables");
     println!("  mathmark plot <file.calc.md>    render plots as SVG");
+    println!("  mathmark export <file.calc.md>  render a self-contained HTML document");
 }
 
 #[derive(Debug)]
@@ -216,7 +272,7 @@ impl CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CliError::Usage => write!(f, "usage: mathmark [eval|table|plot] <file.calc.md>"),
+            CliError::Usage => write!(f, "usage: mathmark [eval|table|plot|export] <file.calc.md>"),
             CliError::Io { path, source } => {
                 write!(f, "cannot read '{}': {source}", path.display())
             }

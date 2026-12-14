@@ -9,3 +9,4 @@ description = "Export emitters (SVG for now; Typst and LaTeX later)."
 [dependencies]
 mm-plot = { workspace = true }
 mm-units = { workspace = true }
+mm-table = { workspace = true }

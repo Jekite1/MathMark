@@ -27,6 +27,10 @@ table:
 plot:
 	$(CARGO) run -p mm-cli -- plot fixtures/weir.calc.md
 
+# Render a self-contained HTML document.
+export:
+	$(CARGO) run -p mm-cli -- export fixtures/weir.calc.md
+
 fmt:
 	$(CARGO) fmt
 

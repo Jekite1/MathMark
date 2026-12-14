@@ -36,6 +36,7 @@ name = "mm-export"
 version = "0.1.0"
 dependencies = [
  "mm-plot",
+ "mm-table",
  "mm-units",
 ]
 
