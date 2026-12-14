@@ -102,7 +102,17 @@ pub struct GeneratedTable {
     pub range: (f64, f64),
     pub step: Option<f64>,
     pub unit: Option<UnitExpr>,
-    pub columns: Vec<GeneratedColumn>,
+    pub columns: Vec<ColumnTree>,
+}
+
+/// A column tree: leaf columns and nested groups (multi-level headers).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ColumnTree {
+    Group {
+        label: String,
+        children: Vec<ColumnTree>,
+    },
+    Leaf(GeneratedColumn),
 }
 
 #[derive(Debug, Clone, PartialEq)]

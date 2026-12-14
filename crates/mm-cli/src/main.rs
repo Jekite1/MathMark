@@ -154,6 +154,15 @@ fn print_table(table: &EvaluatedTable) {
         }
     }
 
+    for level in &table.header_levels {
+        let mut row = vec![String::new(); ncols];
+        for group in level {
+            if group.start < ncols {
+                row[group.start] = group.label.clone();
+            }
+        }
+        print_row(&row, &widths);
+    }
     print_row(&headers, &widths);
     let sep: Vec<String> = widths.iter().map(|w| "-".repeat(*w)).collect();
     print_row(&sep, &widths);

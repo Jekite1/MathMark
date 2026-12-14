@@ -9,6 +9,8 @@ pub enum TokenKind {
     Ident(String),
     /// An absolute cell reference such as `A2` (letters followed by digits).
     CellRef(String),
+    /// A quoted string literal (`"..."`), used for group labels.
+    Str(String),
     /// The `@` prefix for a row-relative column reference (`@H`).
     At,
     Plus,
@@ -94,6 +96,27 @@ pub fn lex(input: &str, base: usize) -> Vec<Token> {
                 kind,
                 span: Span::new(source, (base + start) as u32, (base + end) as u32),
             });
+            continue;
+        }
+
+        // String literal `"..."`.
+        if c == '"' {
+            let mut j = i + 1;
+            let mut s = String::new();
+            while j < chars.len() && chars[j].1 != '"' {
+                s.push(chars[j].1);
+                j += 1;
+            }
+            let end = if j < chars.len() {
+                chars[j].0 + 1
+            } else {
+                input.len()
+            };
+            tokens.push(Token {
+                kind: TokenKind::Str(s),
+                span: Span::new(source, (base + start) as u32, (base + end) as u32),
+            });
+            i = if j < chars.len() { j + 1 } else { j };
             continue;
         }
 

@@ -66,6 +66,8 @@ computing every column formula at each step — no autofill, no manual transpose
 - `var = start..end [unit] [step step]` defines the sweep; `step` defaults to
   `(end - start) / 10`.
 - Columns are `name = expression [-> unit]`, separated by commas or newlines.
+- Columns may be nested in `group "Label" { ... }` blocks to build a multi-level
+  header — no merged cells, the hierarchy is declared and rendered automatically.
 
 ## Roadmap (structured blocks)
 

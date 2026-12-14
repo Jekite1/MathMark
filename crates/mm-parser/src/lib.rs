@@ -5,8 +5,8 @@
 //! `@plot`/`@table` directives are recognized and skipped for now.
 
 use mm_ast::{
-    BinOp, Cell, Column, ColumnRef, Definition, Document, Expr, GeneratedColumn, GeneratedTable,
-    PlotSpec, Table,
+    BinOp, Cell, Column, ColumnRef, ColumnTree, Definition, Document, Expr, GeneratedColumn,
+    GeneratedTable, PlotSpec, Table,
 };
 use mm_lexer::{lex, Token, TokenKind};
 use mm_units::{UnitExpr, UnitRegistry};
@@ -85,7 +85,7 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         if let Some(rest) = trimmed.strip_prefix("@table") {
             let mut directive = rest.trim().to_string();
             let mut j = i + 1;
-            while j < lines.len() && !directive.contains('}') {
+            while j < lines.len() && !braces_balanced(&directive) {
                 directive.push(' ');
                 directive.push_str(lines[j].trim_end_matches(['\r', '\n']).trim());
                 j += 1;
@@ -160,6 +160,23 @@ fn parse_unit_str(registry: &UnitRegistry, text: &str) -> Result<UnitExpr, Parse
     let tokens = lex(text, 0);
     let mut parser = Parser::new(tokens, registry);
     parser.parse_unit_expr()
+}
+
+/// True when every `{` has a matching `}` and at least one brace was seen.
+fn braces_balanced(text: &str) -> bool {
+    let mut depth = 0i32;
+    let mut seen = false;
+    for c in text.chars() {
+        match c {
+            '{' => {
+                seen = true;
+                depth += 1;
+            }
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    seen && depth == 0
 }
 
 /// Extract the text between a leading `(` and the last `)`.
@@ -315,30 +332,7 @@ fn parse_generated_table_directive(
     };
     parser.expect(TokenKind::RParen, "expected ')' in @table")?;
     parser.expect(TokenKind::LBrace, "expected '{' with table columns")?;
-
-    let mut columns = Vec::new();
-    loop {
-        let col_name = parser.expect_ident("expected a column name")?;
-        parser.expect(TokenKind::Eq, "expected '=' after column name")?;
-        let formula = parser.parse_expr()?;
-        let target_unit = if parser.peek_is(&TokenKind::Arrow) {
-            parser.bump();
-            Some(parser.parse_unit_expr()?)
-        } else {
-            None
-        };
-        columns.push(GeneratedColumn {
-            name: col_name,
-            formula,
-            target_unit,
-        });
-        // Columns are separated by a comma or a newline (whitespace).
-        if parser.peek_is(&TokenKind::Comma) {
-            parser.bump();
-        } else if parser.peek_is(&TokenKind::RBrace) {
-            break;
-        }
-    }
+    let columns = parse_column_list(&mut parser)?;
     parser.expect(TokenKind::RBrace, "expected '}' to close @table")?;
 
     Ok(GeneratedTable {
@@ -349,6 +343,45 @@ fn parse_generated_table_directive(
         unit,
         columns,
     })
+}
+
+fn parse_column_list(parser: &mut Parser) -> Result<Vec<ColumnTree>, ParseError> {
+    let mut columns = Vec::new();
+    loop {
+        columns.push(parse_column_tree(parser)?);
+        if parser.peek_is(&TokenKind::Comma) {
+            parser.bump();
+        } else if parser.peek_is(&TokenKind::RBrace) {
+            break;
+        }
+    }
+    Ok(columns)
+}
+
+fn parse_column_tree(parser: &mut Parser) -> Result<ColumnTree, ParseError> {
+    if parser.peek_ident_is("group") {
+        parser.bump();
+        let label = parser.expect_string("expected a group label in quotes")?;
+        parser.expect(TokenKind::LBrace, "expected '{' after group label")?;
+        let children = parse_column_list(parser)?;
+        parser.expect(TokenKind::RBrace, "expected '}' to close group")?;
+        Ok(ColumnTree::Group { label, children })
+    } else {
+        let name = parser.expect_ident("expected a column name")?;
+        parser.expect(TokenKind::Eq, "expected '=' after column name")?;
+        let formula = parser.parse_expr()?;
+        let target_unit = if parser.peek_is(&TokenKind::Arrow) {
+            parser.bump();
+            Some(parser.parse_unit_expr()?)
+        } else {
+            None
+        };
+        Ok(ColumnTree::Leaf(GeneratedColumn {
+            name,
+            formula,
+            target_unit,
+        }))
+    }
 }
 
 fn split_cell_ref(text: &str) -> (String, u32) {
@@ -419,6 +452,16 @@ impl<'a> Parser<'a> {
             Some(TokenKind::Ident(name)) => {
                 self.bump();
                 Ok(name)
+            }
+            _ => Err(self.error(message)),
+        }
+    }
+
+    fn expect_string(&mut self, message: &str) -> Result<String, ParseError> {
+        match self.peek_kind().cloned() {
+            Some(TokenKind::Str(s)) => {
+                self.bump();
+                Ok(s)
             }
             _ => Err(self.error(message)),
         }

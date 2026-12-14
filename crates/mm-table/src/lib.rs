@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use mm_ast::{Cell, Column, ColumnRef, GeneratedTable, Table};
+use mm_ast::{Cell, Column, ColumnRef, ColumnTree, GeneratedColumn, GeneratedTable, Table};
 use mm_eval::{EvalError, Evaluator};
 use mm_units::{Quantity, UnitExpr};
 
@@ -12,6 +12,16 @@ use mm_units::{Quantity, UnitExpr};
 pub struct EvaluatedTable {
     pub columns: Vec<Column>,
     pub rows: Vec<Vec<Option<Quantity>>>,
+    /// Multi-level header: per level, group labels with their leaf column span.
+    pub header_levels: Vec<Vec<HeaderGroup>>,
+}
+
+/// A group label spanning leaf columns `[start, end)` at one header level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeaderGroup {
+    pub label: String,
+    pub start: usize,
+    pub end: usize,
 }
 
 /// Evaluate all cells of a table, top-to-bottom and left-to-right.
@@ -48,6 +58,7 @@ pub fn evaluate(table: &Table, ev: &Evaluator) -> Result<EvaluatedTable, EvalErr
     Ok(EvaluatedTable {
         columns: table.columns.clone(),
         rows: grid,
+        header_levels: Vec::new(),
     })
 }
 
@@ -57,13 +68,13 @@ pub fn evaluate_generated(
     table: &GeneratedTable,
     vars: &Evaluator,
 ) -> Result<EvaluatedTable, EvalError> {
+    let (leaves, header_levels) = flatten(&table.columns);
     let unit = table.unit.unwrap_or(UnitExpr::SCALAR);
     let (start, end) = table.range;
     let step = table.step.unwrap_or((end - start) / 10.0);
     let n = ((end - start) / step).round() as usize + 1;
 
-    let columns: Vec<Column> = table
-        .columns
+    let columns: Vec<Column> = leaves
         .iter()
         .map(|c| Column {
             name: c.name.clone(),
@@ -75,8 +86,8 @@ pub fn evaluate_generated(
     for i in 0..n {
         let x = start + i as f64 * step;
         let x_q = Quantity::new(x, unit);
-        let mut row = Vec::with_capacity(table.columns.len());
-        for col in &table.columns {
+        let mut row = Vec::with_capacity(leaves.len());
+        for col in &leaves {
             let q = vars.eval_override(&col.formula, &table.independent, x_q)?;
             let q = match col.target_unit {
                 Some(target) => q.convert_to(target).map_err(EvalError::Unit)?,
@@ -87,7 +98,47 @@ pub fn evaluate_generated(
         rows.push(row);
     }
 
-    Ok(EvaluatedTable { columns, rows })
+    Ok(EvaluatedTable {
+        columns,
+        rows,
+        header_levels,
+    })
+}
+
+/// Flatten a column tree into leaf columns (in order) and per-level header
+/// groups with their leaf spans.
+fn flatten(tree: &[ColumnTree]) -> (Vec<GeneratedColumn>, Vec<Vec<HeaderGroup>>) {
+    let mut leaves = Vec::new();
+    let mut levels: Vec<Vec<HeaderGroup>> = Vec::new();
+
+    fn walk(
+        nodes: &[ColumnTree],
+        depth: usize,
+        levels: &mut Vec<Vec<HeaderGroup>>,
+        leaves: &mut Vec<GeneratedColumn>,
+    ) {
+        for node in nodes {
+            match node {
+                ColumnTree::Leaf(col) => leaves.push(col.clone()),
+                ColumnTree::Group { label, children } => {
+                    if levels.len() <= depth {
+                        levels.resize(depth + 1, Vec::new());
+                    }
+                    let start = leaves.len();
+                    walk(children, depth + 1, levels, leaves);
+                    let end = leaves.len();
+                    levels[depth].push(HeaderGroup {
+                        label: label.clone(),
+                        start,
+                        end,
+                    });
+                }
+            }
+        }
+    }
+
+    walk(tree, 0, &mut levels, &mut leaves);
+    (leaves, levels)
 }
 
 fn apply_column_unit(value: f64, column: &Column) -> Quantity {
@@ -133,7 +184,9 @@ fn col_index(letters: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mm_ast::{BinOp, Cell, Column, ColumnRef, Expr, GeneratedColumn, GeneratedTable, Table};
+    use mm_ast::{
+        BinOp, Cell, Column, ColumnRef, ColumnTree, Expr, GeneratedColumn, GeneratedTable, Table,
+    };
     use mm_units::{Dimension, UnitExpr};
 
     fn length() -> Option<UnitExpr> {
@@ -166,7 +219,7 @@ mod tests {
             range: (0.0, 1.0),
             step: Some(0.5),
             unit: None,
-            columns: vec![GeneratedColumn {
+            columns: vec![ColumnTree::Leaf(GeneratedColumn {
                 name: "sq".into(),
                 formula: Expr::Binary {
                     op: BinOp::Pow,
@@ -174,7 +227,7 @@ mod tests {
                     rhs: Box::new(scalar(2.0)),
                 },
                 target_unit: None,
-            }],
+            })],
         };
         let ev = Evaluator::new();
         let result = evaluate_generated(&table, &ev).unwrap();
