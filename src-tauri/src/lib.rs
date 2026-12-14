@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::Emitter;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
-use mm_ast::{Block, Definition};
+use mm_ast::{Block, Definition, Expr};
 use mm_eval::Evaluator;
 use mm_export::svg;
 use mm_parser::{PillKind, parse_document, pills};
@@ -34,6 +34,8 @@ enum BlockItem {
     Definition {
         name: String,
         value: String,
+        formula: Option<String>,
+        substituted: Option<String>,
         start: usize,
         end: usize,
     },
@@ -128,9 +130,18 @@ fn compute(source: String) -> Projection {
             Block::Paragraph(text) => blocks.push(BlockItem::Paragraph { text: text.clone() }),
             Block::Definition(def) => {
                 if let Some(value) = values.get(&def.name) {
+                    let (formula, substituted) = match &def.value {
+                        Expr::Quantity { .. } => (None, None),
+                        _ => (
+                            Some(ev.render(&def.value, false)),
+                            Some(ev.render(&def.value, true)),
+                        ),
+                    };
                     blocks.push(BlockItem::Definition {
                         name: def.name.clone(),
                         value: value.clone(),
+                        formula,
+                        substituted,
                         start: char_offset(&source, def.span.start as usize),
                         end: char_offset(&source, def.span.end as usize),
                     });

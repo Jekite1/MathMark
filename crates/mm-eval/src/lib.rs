@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use mm_ast::{BinOp, ColumnRef, Definition, Expr};
-use mm_units::{Quantity, UnitError, UnitExpr};
+use mm_units::{format_number, Quantity, UnitError, UnitExpr};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvalError {
@@ -214,6 +214,84 @@ impl Evaluator {
     }
 }
 
+/// Render an expression to a human-readable string, using `·` for
+/// multiplication and `√` for `sqrt`. When `substitute` is true, variables are
+/// replaced by their numeric magnitudes (the "substituted" formula).
+pub fn render(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: bool) -> String {
+    match expr {
+        Expr::Quantity { value, unit } => {
+            let q = Quantity::new(*value, unit.unwrap_or(UnitExpr::SCALAR));
+            q.to_string()
+        }
+        Expr::Var(name) => {
+            if substitute {
+                vars.get(name)
+                    .map(|q| format_number(q.magnitude))
+                    .unwrap_or_else(|| name.clone())
+            } else {
+                name.clone()
+            }
+        }
+        Expr::CellRef(reference) => reference.to_string(),
+        Expr::Call { name, args } => {
+            let inner: Vec<String> = args.iter().map(|a| render(a, vars, substitute)).collect();
+            if name == "sqrt" && inner.len() == 1 {
+                format!("√({})", inner[0])
+            } else {
+                format!("{name}({})", inner.join(", "))
+            }
+        }
+        Expr::Neg(inner) => {
+            let s = render(inner, vars, substitute);
+            if matches!(inner.as_ref(), Expr::Binary { .. } | Expr::Neg(_)) {
+                format!("-({s})")
+            } else {
+                format!("-{s}")
+            }
+        }
+        Expr::Binary { op, lhs, rhs } => {
+            let l = render(lhs, vars, substitute);
+            let r = render(rhs, vars, substitute);
+            match op {
+                BinOp::Add => format!("{l} + {r}"),
+                BinOp::Sub => format!("{l} - {r}"),
+                BinOp::Mul => format!("{} · {}", wrap_additive(lhs, &l), wrap_additive(rhs, &r)),
+                BinOp::Div => format!("{} / {}", wrap_additive(lhs, &l), wrap_additive(rhs, &r)),
+                BinOp::Pow => {
+                    let l = if matches!(lhs.as_ref(), Expr::Binary { .. } | Expr::Neg(_)) {
+                        format!("({l})")
+                    } else {
+                        l
+                    };
+                    let r = if matches!(rhs.as_ref(), Expr::Binary { .. } | Expr::Neg(_)) {
+                        format!("({r})")
+                    } else {
+                        r
+                    };
+                    format!("{l}^{r}")
+                }
+            }
+        }
+    }
+}
+
+fn wrap_additive(e: &Expr, s: &str) -> String {
+    match e {
+        Expr::Binary {
+            op: BinOp::Add | BinOp::Sub,
+            ..
+        } => format!("({s})"),
+        _ => s.to_string(),
+    }
+}
+
+impl Evaluator {
+    /// Render an expression, optionally substituting variable magnitudes.
+    pub fn render(&self, expr: &Expr, substitute: bool) -> String {
+        render(expr, &self.vars, substitute)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,5 +383,24 @@ mod tests {
         };
         let q = ev.eval_with(&e, &resolver).unwrap();
         assert!((q.magnitude - 6.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn renders_formula_and_substitution() {
+        // a * b^2  with a=2, b=3
+        let expr = Expr::Binary {
+            op: BinOp::Mul,
+            lhs: Box::new(Expr::Var("a".into())),
+            rhs: Box::new(Expr::Binary {
+                op: BinOp::Pow,
+                lhs: Box::new(Expr::Var("b".into())),
+                rhs: Box::new(num(2.0)),
+            }),
+        };
+        let mut vars = std::collections::HashMap::new();
+        vars.insert("a".to_string(), Quantity::scalar(2.0));
+        vars.insert("b".to_string(), Quantity::scalar(3.0));
+        assert_eq!(render(&expr, &vars, false), "a · b^2");
+        assert_eq!(render(&expr, &vars, true), "2 · 3^2");
     }
 }

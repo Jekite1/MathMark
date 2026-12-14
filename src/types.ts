@@ -7,7 +7,15 @@ export interface Projection {
 export type BlockItem =
   | { type: "heading"; level: number; text: string }
   | { type: "paragraph"; text: string }
-  | { type: "definition"; name: string; value: string; start: number; end: number }
+  | {
+      type: "definition";
+      name: string;
+      value: string;
+      formula: string | null;
+      substituted: string | null;
+      start: number;
+      end: number;
+    }
   | { type: "table"; table: TableItem }
   | { type: "plot"; svg: string };
 

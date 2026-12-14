@@ -9,6 +9,17 @@
     projection: Projection;
     onEditDefinition?: (start: number, end: number, name: string, x: number, y: number) => void;
   } = $props();
+
+  // Escape HTML and turn `^(...)` / `^x` into superscripts.
+  function fmt(s: string): string {
+    const esc = s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    return esc
+      .replace(/\^\(([^)]*)\)/g, "<sup>$1</sup>")
+      .replace(/\^([\w.]+)/g, "<sup>$1</sup>");
+  }
 </script>
 
 <div class="preview">
@@ -33,7 +44,20 @@
         onclick={(e) =>
           onEditDefinition(block.start, block.end, block.name, e.clientX, e.clientY)}
       >
-        <code>{block.name}</code><span class="eq">=</span>{block.value}
+        {#if block.formula !== null}
+          <div class="def-line">
+            <code>{block.name}</code><span class="eq">=</span
+            ><span class="f">{@html fmt(block.formula)}</span>
+          </div>
+          <div class="def-line sub">
+            <span class="eq">=</span><span class="f">{@html fmt(block.substituted ?? "")}</span>
+          </div>
+          <div class="def-line res">
+            <span class="eq">=</span><span class="v">{block.value}</span>
+          </div>
+        {:else}
+          <code>{block.name}</code><span class="eq">=</span>{block.value}
+        {/if}
       </button>
     {:else if block.type === "table"}
       <Table table={block.table} />
@@ -67,12 +91,15 @@
   .def {
     font-family: ui-monospace, monospace;
     margin: 0.35rem 0;
-    padding: 2px 6px;
+    padding: 4px 8px;
     border-radius: 4px;
     border: none;
     background: none;
     font-size: 14px;
     cursor: pointer;
+    text-align: left;
+    display: block;
+    width: 100%;
   }
   .def:hover {
     background: #f0f4ff;
@@ -80,6 +107,23 @@
   .def .eq {
     margin: 0 0.5rem;
     color: #999;
+  }
+  .def-line {
+    white-space: nowrap;
+  }
+  .def-line.sub {
+    opacity: 0.55;
+    padding-left: 1.6rem;
+  }
+  .def-line.res {
+    font-weight: 600;
+    padding-left: 1.6rem;
+  }
+  .def-line .v {
+    color: #0b5e2e;
+  }
+  .def-line :global(sup) {
+    font-size: 0.75em;
   }
   .diagnostics {
     border: 1px solid #f0c0c0;
