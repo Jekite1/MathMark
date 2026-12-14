@@ -5,9 +5,11 @@
   let {
     projection,
     onEditDefinition = () => {},
+    onEditCell = () => {},
   }: {
     projection: Projection;
     onEditDefinition?: (start: number, end: number, name: string, x: number, y: number) => void;
+    onEditCell?: (start: number, end: number, label: string, x: number, y: number) => void;
   } = $props();
 
   // Escape HTML and turn `^(...)` / `^x` into superscripts.
@@ -60,7 +62,7 @@
         {/if}
       </button>
     {:else if block.type === "table"}
-      <Table table={block.table} />
+      <Table table={block.table} {onEditCell} />
     {:else if block.type === "plot"}
       <section class="plot">{@html block.svg}</section>
     {/if}

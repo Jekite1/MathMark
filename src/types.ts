@@ -23,6 +23,7 @@ export interface TableItem {
   columns: { name: string; unit: string | null }[];
   header_levels: HeaderGroup[][];
   rows: (string | null)[][];
+  spans: ([number, number] | null)[][];
 }
 
 export interface HeaderGroup {

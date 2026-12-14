@@ -52,6 +52,8 @@ struct TableItem {
     columns: Vec<ColumnItem>,
     header_levels: Vec<Vec<GroupItem>>,
     rows: Vec<Vec<Option<String>>>,
+    /// Per-cell formula spans in character offsets (None for literals/empty).
+    spans: Vec<Vec<Option<(usize, usize)>>>,
 }
 
 #[derive(Serialize)]
@@ -149,7 +151,7 @@ fn compute(source: String) -> Projection {
             }
             Block::Table(t) => match evaluate(t, &ev) {
                 Ok(et) => blocks.push(BlockItem::Table {
-                    table: TableItem::from(&et),
+                    table: TableItem::from_evaluated(&et, &source),
                 }),
                 Err(e) => diagnostics.push(DiagnosticItem {
                     message: format!("table: {e}"),
@@ -159,7 +161,7 @@ fn compute(source: String) -> Projection {
             },
             Block::GeneratedTable(t) => match evaluate_generated(t, &ev) {
                 Ok(et) => blocks.push(BlockItem::Table {
-                    table: TableItem::from(&et),
+                    table: TableItem::from_evaluated(&et, &source),
                 }),
                 Err(e) => diagnostics.push(DiagnosticItem {
                     message: format!("table: {e}"),
@@ -187,8 +189,8 @@ fn compute(source: String) -> Projection {
     }
 }
 
-impl From<&EvaluatedTable> for TableItem {
-    fn from(t: &EvaluatedTable) -> Self {
+impl TableItem {
+    fn from_evaluated(t: &EvaluatedTable, source: &str) -> Self {
         TableItem {
             columns: t
                 .columns
@@ -216,6 +218,22 @@ impl From<&EvaluatedTable> for TableItem {
                 .rows
                 .iter()
                 .map(|row| row.iter().map(|c| c.map(|q| q.to_string())).collect())
+                .collect(),
+            spans: t
+                .spans
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|span| {
+                            span.map(|(start, end)| {
+                                (
+                                    char_offset(source, start as usize),
+                                    char_offset(source, end as usize),
+                                )
+                            })
+                        })
+                        .collect()
+                })
                 .collect(),
         }
     }

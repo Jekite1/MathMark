@@ -104,7 +104,7 @@
     y: number;
   } | null>(null);
 
-  function onEditDefinition(
+  function openEditor(
     start: number,
     end: number,
     name: string,
@@ -112,6 +112,30 @@
     y: number,
   ) {
     editing = { start, end, name, text: source.slice(start, end), x, y };
+  }
+
+  function onEditDefinition(
+    start: number,
+    end: number,
+    name: string,
+    x: number,
+    y: number,
+  ) {
+    openEditor(start, end, name, x, y);
+  }
+
+  function onEditCell(
+    start: number,
+    end: number,
+    label: string,
+    x: number,
+    y: number,
+  ) {
+    openEditor(start, end, label, x, y);
+  }
+
+  function focusOnMount(node: HTMLTextAreaElement) {
+    queueMicrotask(() => node.focus());
   }
 
   function applyEdit() {
@@ -168,7 +192,7 @@
     {/if}
     {#if mode !== "source"}
       <div class="pane right">
-        <Preview {projection} {onEditDefinition} />
+        <Preview {projection} {onEditDefinition} {onEditCell} />
       </div>
     {/if}
   </div>
@@ -176,7 +200,20 @@
   {#if editing}
     <div class="popover" style={`left:${editing.x}px;top:${editing.y}px`}>
       <div class="pop-title">Edit <code>{editing.name}</code></div>
-      <textarea bind:value={editing.text} rows={3}></textarea>
+      <textarea
+        bind:value={editing.text}
+        rows={3}
+        use:focusOnMount
+        onkeydown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            applyEdit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            editing = null;
+          }
+        }}
+      ></textarea>
       <div class="pop-actions">
         <button onclick={applyEdit}>Apply</button>
         <button onclick={() => (editing = null)}>Cancel</button>

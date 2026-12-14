@@ -1974,6 +1974,7 @@ dependencies = [
  "mm-eval",
  "mm-parser",
  "mm-units",
+ "mm-util",
 ]
 
 [[package]]

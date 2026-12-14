@@ -81,7 +81,7 @@ pub struct Column {
 pub enum Cell {
     Empty,
     Literal(f64),
-    Formula(Expr),
+    Formula { expr: Expr, span: Span },
 }
 
 /// A plot directive: `@plot(series, var = start..end [unit])`.

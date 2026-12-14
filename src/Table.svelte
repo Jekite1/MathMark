@@ -1,7 +1,19 @@
 <script lang="ts">
   import type { TableItem, HeaderGroup } from "./types";
 
-  let { table }: { table: TableItem } = $props();
+  let {
+    table,
+    onEditCell = () => {},
+  }: {
+    table: TableItem;
+    onEditCell?: (
+      start: number,
+      end: number,
+      label: string,
+      x: number,
+      y: number,
+    ) => void;
+  } = $props();
 
   function headerRow(level: HeaderGroup[], ncols: number) {
     const cells: { label: string; colspan: number }[] = [];
@@ -32,10 +44,31 @@
     </tr>
   </thead>
   <tbody>
-    {#each table.rows as row}
+    {#each table.rows as row, r}
       <tr>
-        {#each row as cell}
-          <td>{cell ?? ""}</td>
+        {#each row as cell, c}
+          {@const span = table.spans[r]?.[c] ?? null}
+          <td>
+            {#if span}
+              <button
+                type="button"
+                class="cell formula"
+                title="Click to edit formula"
+                onclick={(e) =>
+                  onEditCell(
+                    span[0],
+                    span[1],
+                    `${table.columns[c]?.name ?? "cell"} · row ${r + 2}`,
+                    e.clientX,
+                    e.clientY,
+                  )}
+              >
+                {cell ?? ""}
+              </button>
+            {:else}
+              <span class="cell">{cell ?? ""}</span>
+            {/if}
+          </td>
         {/each}
       </tr>
     {/each}
@@ -50,12 +83,31 @@
   th,
   td {
     border: 1px solid #ccc;
-    padding: 4px 10px;
+    padding: 0;
     text-align: right;
     font-family: ui-monospace, monospace;
     font-size: 13px;
   }
   th {
     background: #f5f5f5;
+    padding: 4px 10px;
+  }
+  td .cell {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 10px;
+    border: none;
+    background: none;
+    font: inherit;
+    text-align: right;
+    color: inherit;
+  }
+  td button.cell {
+    cursor: pointer;
+  }
+  td button.cell:hover {
+    background: #eef3ff;
+    box-shadow: inset 0 0 0 1px #b9cdf5;
   }
 </style>

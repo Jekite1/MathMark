@@ -10,6 +10,7 @@ description = "Unit-aware table engine with @col and A2 cell references."
 mm-ast = { workspace = true }
 mm-units = { workspace = true }
 mm-eval = { workspace = true }
+mm-util = { workspace = true }
 
 [dev-dependencies]
 mm-parser = { workspace = true }

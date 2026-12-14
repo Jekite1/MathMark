@@ -307,10 +307,14 @@ fn parse_table(
     }
     let mut rows = Vec::new();
     for (row_offset, row_text) in &block[2..] {
+        let code_spans = inline_code_spans(row_text);
+        let mut code_iter = code_spans.iter();
         let cells = split_table_row(row_text);
         let mut row = Vec::with_capacity(cells.len());
         for cell in &cells {
-            row.push(parse_data_cell(registry, cell, *row_offset)?);
+            let is_formula = cell.starts_with('`');
+            let code = if is_formula { code_iter.next() } else { None };
+            row.push(parse_data_cell(registry, cell, *row_offset, code)?);
         }
         rows.push(row);
     }
@@ -345,16 +349,22 @@ fn parse_header_cell(
     }
 }
 
-fn parse_data_cell(registry: &UnitRegistry, cell: &str, offset: usize) -> Result<Cell, ParseError> {
+fn parse_data_cell(
+    registry: &UnitRegistry,
+    cell: &str,
+    row_offset: usize,
+    code_span: Option<&(usize, &str)>,
+) -> Result<Cell, ParseError> {
     let cell = cell.trim();
     if cell.is_empty() {
         return Ok(Cell::Empty);
     }
-    if cell.starts_with('`') {
-        let inner = cell.trim_matches('`').trim();
+    if let Some((code_start, code)) = code_span {
+        let inner = code.trim();
         if let Some(rest) = inner.strip_prefix('=') {
-            let expr = parse_expr_str(registry, rest, offset)?;
-            return Ok(Cell::Formula(expr));
+            let expr = parse_expr_str(registry, rest, row_offset + code_start)?;
+            let span = formula_span(row_offset, *code_start, code);
+            return Ok(Cell::Formula { expr, span });
         }
         return Ok(Cell::Empty);
     }
@@ -362,6 +372,17 @@ fn parse_data_cell(registry: &UnitRegistry, cell: &str, offset: usize) -> Result
         return Ok(Cell::Literal(value));
     }
     Ok(Cell::Empty)
+}
+
+/// Byte span of the formula (after the leading `=`) within a table code span.
+fn formula_span(row_offset: usize, code_start: usize, code: &str) -> Span {
+    let code = code.trim();
+    let after_eq = code.strip_prefix('=').unwrap_or(code);
+    let trimmed = after_eq.trim_start();
+    let skip = after_eq.len() - trimmed.len();
+    let start = row_offset + code_start + 1 + skip;
+    let end = start + trimmed.trim_end().len();
+    Span::new(SourceId(0), start as u32, end as u32)
 }
 
 fn parse_generated_table_directive(
@@ -952,6 +973,6 @@ mod tests {
         assert_eq!(table.columns[0].name, "H");
         assert!(table.columns[0].unit.is_some());
         assert!(matches!(&table.rows[0][0], Cell::Literal(0.5)));
-        assert!(matches!(&table.rows[0][1], Cell::Formula(_)));
+        assert!(matches!(&table.rows[0][1], Cell::Formula { .. }));
     }
 }

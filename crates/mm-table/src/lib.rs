@@ -14,6 +14,8 @@ pub struct EvaluatedTable {
     pub rows: Vec<Vec<Option<Quantity>>>,
     /// Multi-level header: per level, group labels with their leaf column span.
     pub header_levels: Vec<Vec<HeaderGroup>>,
+    /// Per-cell source spans (byte offsets) for formula cells.
+    pub spans: Vec<Vec<Option<(u32, u32)>>>,
 }
 
 /// A group label spanning leaf columns `[start, end)` at one header level.
@@ -37,13 +39,16 @@ pub fn evaluate(table: &Table, ev: &Evaluator) -> Result<EvaluatedTable, EvalErr
     }
 
     let mut grid: Vec<Vec<Option<Quantity>>> = Vec::with_capacity(table.rows.len());
+    let mut spans: Vec<Vec<Option<(u32, u32)>>> = Vec::with_capacity(table.rows.len());
     for (row_i, cells) in table.rows.iter().enumerate() {
         let mut row_vals = vec![None; table.columns.len()];
+        let mut row_spans = vec![None; table.columns.len()];
         for (col_j, cell) in cells.iter().enumerate() {
             let value = match cell {
                 Cell::Empty => None,
                 Cell::Literal(v) => Some(apply_column_unit(*v, &table.columns[col_j])),
-                Cell::Formula(expr) => {
+                Cell::Formula { expr, span } => {
+                    row_spans[col_j] = Some((span.start, span.end));
                     let resolver = |reference: &ColumnRef| {
                         resolve(reference, &grid, &row_vals, row_i, &col_by_name)
                     };
@@ -59,12 +64,14 @@ pub fn evaluate(table: &Table, ev: &Evaluator) -> Result<EvaluatedTable, EvalErr
             row_vals[col_j] = value;
         }
         grid.push(row_vals);
+        spans.push(row_spans);
     }
 
     Ok(EvaluatedTable {
         columns: table.columns.clone(),
         rows: grid,
         header_levels: Vec::new(),
+        spans,
     })
 }
 
@@ -108,6 +115,7 @@ pub fn evaluate_generated(
         columns,
         rows,
         header_levels,
+        spans: vec![vec![None; leaves.len()]; n],
     })
 }
 
@@ -194,6 +202,11 @@ mod tests {
         BinOp, Cell, Column, ColumnRef, ColumnTree, Expr, GeneratedColumn, GeneratedTable, Table,
     };
     use mm_units::{Dimension, UnitExpr};
+    use mm_util::{SourceId, Span};
+
+    fn dummy_span() -> Span {
+        Span::new(SourceId(0), 0, 0)
+    }
 
     fn length() -> Option<UnitExpr> {
         Some(UnitExpr {
@@ -262,7 +275,10 @@ mod tests {
             ],
             rows: vec![vec![
                 Cell::Literal(2.0),
-                Cell::Formula(Expr::CellRef(ColumnRef::Current { col: "H".into() })),
+                Cell::Formula {
+                    expr: Expr::CellRef(ColumnRef::Current { col: "H".into() }),
+                    span: dummy_span(),
+                },
             ]],
         };
         let ev = Evaluator::new();
@@ -288,19 +304,25 @@ mod tests {
             ],
             rows: vec![vec![
                 Cell::Literal(2.0),
-                Cell::Formula(Expr::Binary {
-                    op: BinOp::Pow,
-                    lhs: Box::new(Expr::CellRef(ColumnRef::Current { col: "H".into() })),
-                    rhs: Box::new(scalar(2.0)),
-                }),
-                Cell::Formula(Expr::Binary {
-                    op: BinOp::Mul,
-                    lhs: Box::new(Expr::CellRef(ColumnRef::Absolute {
-                        col: "A".into(),
-                        row: 2,
-                    })),
-                    rhs: Box::new(scalar(2.0)),
-                }),
+                Cell::Formula {
+                    expr: Expr::Binary {
+                        op: BinOp::Pow,
+                        lhs: Box::new(Expr::CellRef(ColumnRef::Current { col: "H".into() })),
+                        rhs: Box::new(scalar(2.0)),
+                    },
+                    span: dummy_span(),
+                },
+                Cell::Formula {
+                    expr: Expr::Binary {
+                        op: BinOp::Mul,
+                        lhs: Box::new(Expr::CellRef(ColumnRef::Absolute {
+                            col: "A".into(),
+                            row: 2,
+                        })),
+                        rhs: Box::new(scalar(2.0)),
+                    },
+                    span: dummy_span(),
+                },
             ]],
         };
         let ev = Evaluator::new();
