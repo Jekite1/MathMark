@@ -412,6 +412,112 @@ fn split_cell_ref(text: &str) -> (String, u32) {
     (col.to_string(), row.parse::<u32>().unwrap_or(0))
 }
 
+/// A classified formula token ("pill") with its byte span into the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pill {
+    pub kind: PillKind,
+    pub start: u32,
+    pub end: u32,
+}
+
+/// The visual kind of a formula token, for rendering colored pills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PillKind {
+    Number,
+    Variable,
+    Function,
+    Unit,
+    CellRef,
+    String,
+    Operator,
+    Punct,
+}
+
+/// Classify every inline code-span token in `source` into pills for the frontend.
+pub fn pills(source: &str) -> Vec<Pill> {
+    let registry = UnitRegistry::si();
+    let mut out = Vec::new();
+    let mut offset = 0usize;
+    for line in source.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\r', '\n']);
+        for (code_start, code) in inline_code_spans(content) {
+            let base = offset + code_start;
+            let tokens = lex(code, base);
+            let kinds = classify_pills(&tokens, &registry);
+            for (t, kind) in tokens.iter().zip(kinds) {
+                out.push(Pill {
+                    kind,
+                    start: t.span.start,
+                    end: t.span.end,
+                });
+            }
+        }
+        offset += line.len();
+    }
+    out
+}
+
+/// Classify a token stream into pill kinds, tracking unit-suffix position so
+/// that e.g. `g` in `2 * g` stays a variable while `m` in `-> m^3/s` is a unit.
+fn classify_pills(tokens: &[Token], registry: &UnitRegistry) -> Vec<PillKind> {
+    use TokenKind::*;
+    let mut kinds = Vec::with_capacity(tokens.len());
+    let mut in_unit = false;
+    let mut after_number = false;
+    for (i, t) in tokens.iter().enumerate() {
+        let kind = match &t.kind {
+            Number(_) => {
+                after_number = true;
+                PillKind::Number
+            }
+            CellRef(_) => {
+                after_number = false;
+                PillKind::CellRef
+            }
+            Str(_) => {
+                after_number = false;
+                PillKind::String
+            }
+            Ident(name) => {
+                if in_unit {
+                    PillKind::Unit
+                } else if after_number && registry.get(name).is_some() {
+                    in_unit = true;
+                    after_number = false;
+                    PillKind::Unit
+                } else if matches!(tokens.get(i + 1), Some(Token { kind: LParen, .. })) {
+                    after_number = false;
+                    PillKind::Function
+                } else {
+                    after_number = false;
+                    PillKind::Variable
+                }
+            }
+            Arrow => {
+                in_unit = true;
+                after_number = false;
+                PillKind::Operator
+            }
+            Star | Slash | Caret => {
+                after_number = false;
+                PillKind::Operator
+            }
+            Plus | Minus | Eq | Range | At => {
+                in_unit = false;
+                after_number = false;
+                PillKind::Operator
+            }
+            LParen | RParen | Comma | LBrace | RBrace => {
+                in_unit = false;
+                after_number = false;
+                PillKind::Punct
+            }
+        };
+        kinds.push(kind);
+    }
+    kinds
+}
+
 struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
@@ -764,6 +870,17 @@ mod tests {
         let doc = parse_document("`x = A2 + @H * 3`").unwrap();
         let expr = &doc.definitions[0].value;
         assert!(matches!(expr, Expr::Binary { op: BinOp::Add, .. }));
+    }
+
+    #[test]
+    fn pills_classify_variables_functions_and_units() {
+        let src = "`Q = mu * b * sqrt(2 * g) * H^(3/2) -> m^3/s`";
+        let kinds: Vec<PillKind> = pills(src).iter().map(|p| p.kind).collect();
+        assert_eq!(kinds[0], PillKind::Variable); // Q
+        assert_eq!(kinds[1], PillKind::Operator); // =
+        assert_eq!(kinds[6], PillKind::Function); // sqrt
+        assert_eq!(kinds[10], PillKind::Variable); // g (gravity, not the gram unit)
+        assert_eq!(*kinds.last().unwrap(), PillKind::Unit); // s
     }
 
     #[test]

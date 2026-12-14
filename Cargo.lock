@@ -1831,7 +1831,10 @@ name = "mathmark-app"
 version = "0.1.0"
 dependencies = [
  "mm-eval",
+ "mm-export",
  "mm-parser",
+ "mm-plot",
+ "mm-table",
  "serde",
  "serde_json",
  "tauri",

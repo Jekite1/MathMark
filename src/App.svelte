@@ -5,20 +5,27 @@
 H = 2.4 m
 mu = 0.385
 g = 9.81 m/s^2
-\`Q = mu * b * sqrt(2 * g) * H^(3/2) -> m^3/s\``;
+\`Q = mu * b * sqrt(2 * g) * H^(3/2) -> m^3/s\`
+
+| H [m] | Q [m^3/s] |
+| :--- | :--- |
+| 0.5 | \`= mu * b * sqrt(2 * g) * A2^(3/2)\` |
+
+@plot(Q(H), H = 0..3 m)`;
 
   let result = "";
 
-  async function evaluate() {
-    result = await invoke<string>("eval_document", { source });
+  async function compute() {
+    const projection = await invoke("compute", { source });
+    result = JSON.stringify(projection, null, 2);
   }
 </script>
 
 <main>
   <h1>MathMark</h1>
-  <textarea bind:value={source} rows={10} cols={60}></textarea>
+  <textarea bind:value={source} rows={16} cols={70}></textarea>
   <br />
-  <button onclick={evaluate}>Evaluate</button>
+  <button onclick={compute}>Compute</button>
   <pre>{result}</pre>
 </main>
 
