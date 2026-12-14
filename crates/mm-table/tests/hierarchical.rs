@@ -12,13 +12,14 @@ fn grouped_columns_produce_multi_level_header() {
     );
     let text = std::fs::read_to_string(path).expect("fixture exists");
     let doc = parse_document(&text).expect("fixture parses");
-    assert_eq!(doc.generated_tables.len(), 1);
+    assert_eq!(doc.generated_tables().count(), 1);
 
     let mut ev = Evaluator::new();
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         ev.eval_definition(def).expect("definition evaluates");
     }
-    let result = evaluate_generated(&doc.generated_tables[0], &ev).expect("evaluates");
+    let result = evaluate_generated(doc.generated_tables().next().expect("generated table"), &ev)
+        .expect("evaluates");
 
     // 3 leaf columns (Q, v, A), 4 rows (H = 0, 1, 2, 3).
     assert_eq!(result.columns.len(), 3);

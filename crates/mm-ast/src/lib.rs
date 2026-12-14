@@ -122,11 +122,49 @@ pub struct GeneratedColumn {
     pub target_unit: Option<UnitExpr>,
 }
 
-/// The document: definitions, tables and plots in source order.
+/// A block in a document, in source order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Block {
+    Heading { level: u8, text: String },
+    Paragraph(String),
+    Definition(Definition),
+    Table(Table),
+    GeneratedTable(GeneratedTable),
+    Plot(PlotSpec),
+}
+
+/// The document: an ordered sequence of blocks.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
-    pub definitions: Vec<Definition>,
-    pub tables: Vec<Table>,
-    pub generated_tables: Vec<GeneratedTable>,
-    pub plots: Vec<PlotSpec>,
+    pub blocks: Vec<Block>,
+}
+
+impl Document {
+    pub fn definitions(&self) -> impl Iterator<Item = &Definition> {
+        self.blocks.iter().filter_map(|b| match b {
+            Block::Definition(d) => Some(d),
+            _ => None,
+        })
+    }
+
+    pub fn tables(&self) -> impl Iterator<Item = &Table> {
+        self.blocks.iter().filter_map(|b| match b {
+            Block::Table(t) => Some(t),
+            _ => None,
+        })
+    }
+
+    pub fn generated_tables(&self) -> impl Iterator<Item = &GeneratedTable> {
+        self.blocks.iter().filter_map(|b| match b {
+            Block::GeneratedTable(t) => Some(t),
+            _ => None,
+        })
+    }
+
+    pub fn plots(&self) -> impl Iterator<Item = &PlotSpec> {
+        self.blocks.iter().filter_map(|b| match b {
+            Block::Plot(p) => Some(p),
+            _ => None,
+        })
+    }
 }

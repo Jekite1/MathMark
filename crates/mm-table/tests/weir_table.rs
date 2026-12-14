@@ -9,13 +9,13 @@ fn weir_table_computes_discharge_column() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/weir.calc.md");
     let text = std::fs::read_to_string(path).expect("fixture exists");
     let doc = parse_document(&text).expect("fixture parses");
-    assert_eq!(doc.tables.len(), 1);
+    assert_eq!(doc.tables().count(), 1);
 
     let mut ev = Evaluator::new();
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         ev.eval_definition(def).expect("definition evaluates");
     }
-    let result = evaluate(&doc.tables[0], &ev).expect("table evaluates");
+    let result = evaluate(doc.tables().next().expect("table"), &ev).expect("table evaluates");
 
     assert_eq!(result.columns.len(), 3);
     assert_eq!(result.rows.len(), 3);

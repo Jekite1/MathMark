@@ -1,7 +1,10 @@
 //! MathMark Tauri backend: exposes the Rust core to the web frontend.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
+use mm_ast::{Block, Definition};
 use mm_eval::Evaluator;
 use mm_export::svg;
 use mm_parser::{PillKind, parse_document, pills};
@@ -11,17 +14,19 @@ use mm_table::{EvaluatedTable, evaluate, evaluate_generated};
 /// A full projection of a document: everything the frontend needs to render.
 #[derive(Serialize)]
 struct Projection {
-    definitions: Vec<DefinitionItem>,
-    tables: Vec<TableItem>,
-    plots: Vec<String>,
+    blocks: Vec<BlockItem>,
     diagnostics: Vec<DiagnosticItem>,
     pills: Vec<PillItem>,
 }
 
 #[derive(Serialize)]
-struct DefinitionItem {
-    name: String,
-    value: String,
+#[serde(tag = "type", rename_all = "snake_case")]
+enum BlockItem {
+    Heading { level: u8, text: String },
+    Paragraph { text: String },
+    Definition { name: String, value: String },
+    Table { table: TableItem },
+    Plot { svg: String },
 }
 
 #[derive(Serialize)]
@@ -72,23 +77,22 @@ fn compute(source: String) -> Projection {
                 end: char_offset(&source, e.span.end as usize),
             });
             return Projection {
-                definitions: Vec::new(),
-                tables: Vec::new(),
-                plots: Vec::new(),
+                blocks: Vec::new(),
                 diagnostics,
                 pills: pills_to_items(&source),
             };
         }
     };
 
+    // Evaluate definitions in source order.
+    let defs: Vec<Definition> = doc.definitions().cloned().collect();
     let mut ev = Evaluator::new();
-    let mut definitions = Vec::new();
-    for def in &doc.definitions {
+    let mut values: HashMap<String, String> = HashMap::new();
+    for def in &defs {
         match ev.eval_definition(def) {
-            Ok(value) => definitions.push(DefinitionItem {
-                name: def.name.clone(),
-                value: value.to_string(),
-            }),
+            Ok(value) => {
+                values.insert(def.name.clone(), value.to_string());
+            }
             Err(e) => diagnostics.push(DiagnosticItem {
                 message: format!("{}: {e}", def.name),
                 start: 0,
@@ -97,44 +101,58 @@ fn compute(source: String) -> Projection {
         }
     }
 
-    let mut tables = Vec::new();
-    for t in &doc.tables {
-        match evaluate(t, &ev) {
-            Ok(et) => tables.push(TableItem::from(&et)),
-            Err(e) => diagnostics.push(DiagnosticItem {
-                message: format!("table: {e}"),
-                start: 0,
-                end: 0,
+    // Build ordered blocks for the sheet view.
+    let mut blocks = Vec::new();
+    for block in &doc.blocks {
+        match block {
+            Block::Heading { level, text } => blocks.push(BlockItem::Heading {
+                level: *level,
+                text: text.clone(),
             }),
-        }
-    }
-    for t in &doc.generated_tables {
-        match evaluate_generated(t, &ev) {
-            Ok(et) => tables.push(TableItem::from(&et)),
-            Err(e) => diagnostics.push(DiagnosticItem {
-                message: format!("table: {e}"),
-                start: 0,
-                end: 0,
-            }),
-        }
-    }
-
-    let mut plots = Vec::new();
-    for spec in &doc.plots {
-        match sample(spec, &doc.definitions, &ev) {
-            Ok(data) => plots.push(svg(&data, 640.0, 420.0)),
-            Err(e) => diagnostics.push(DiagnosticItem {
-                message: format!("plot: {e}"),
-                start: 0,
-                end: 0,
-            }),
+            Block::Paragraph(text) => blocks.push(BlockItem::Paragraph { text: text.clone() }),
+            Block::Definition(def) => {
+                if let Some(value) = values.get(&def.name) {
+                    blocks.push(BlockItem::Definition {
+                        name: def.name.clone(),
+                        value: value.clone(),
+                    });
+                }
+            }
+            Block::Table(t) => match evaluate(t, &ev) {
+                Ok(et) => blocks.push(BlockItem::Table {
+                    table: TableItem::from(&et),
+                }),
+                Err(e) => diagnostics.push(DiagnosticItem {
+                    message: format!("table: {e}"),
+                    start: 0,
+                    end: 0,
+                }),
+            },
+            Block::GeneratedTable(t) => match evaluate_generated(t, &ev) {
+                Ok(et) => blocks.push(BlockItem::Table {
+                    table: TableItem::from(&et),
+                }),
+                Err(e) => diagnostics.push(DiagnosticItem {
+                    message: format!("table: {e}"),
+                    start: 0,
+                    end: 0,
+                }),
+            },
+            Block::Plot(spec) => match sample(spec, &defs, &ev) {
+                Ok(data) => blocks.push(BlockItem::Plot {
+                    svg: svg(&data, 640.0, 420.0),
+                }),
+                Err(e) => diagnostics.push(DiagnosticItem {
+                    message: format!("plot: {e}"),
+                    start: 0,
+                    end: 0,
+                }),
+            },
         }
     }
 
     Projection {
-        definitions,
-        tables,
-        plots,
+        blocks,
         diagnostics,
         pills: pills_to_items(&source),
     }

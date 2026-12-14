@@ -1830,6 +1830,7 @@ dependencies = [
 name = "mathmark-app"
 version = "0.1.0"
 dependencies = [
+ "mm-ast",
  "mm-eval",
  "mm-export",
  "mm-parser",

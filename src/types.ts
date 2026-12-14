@@ -1,16 +1,15 @@
 export interface Projection {
-  definitions: { name: string; value: string }[];
-  tables: TableItem[];
-  plots: string[];
+  blocks: BlockItem[];
   diagnostics: Diagnostic[];
   pills: Pill[];
 }
 
-export interface Diagnostic {
-  message: string;
-  start: number;
-  end: number;
-}
+export type BlockItem =
+  | { type: "heading"; level: number; text: string }
+  | { type: "paragraph"; text: string }
+  | { type: "definition"; name: string; value: string }
+  | { type: "table"; table: TableItem }
+  | { type: "plot"; svg: string };
 
 export interface TableItem {
   columns: { name: string; unit: string | null }[];
@@ -20,6 +19,12 @@ export interface TableItem {
 
 export interface HeaderGroup {
   label: string;
+  start: number;
+  end: number;
+}
+
+export interface Diagnostic {
+  message: string;
   start: number;
   end: number;
 }

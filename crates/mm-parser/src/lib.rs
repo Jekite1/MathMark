@@ -5,7 +5,7 @@
 //! `@plot`/`@table` directives are recognized and skipped for now.
 
 use mm_ast::{
-    BinOp, Cell, Column, ColumnRef, ColumnTree, Definition, Document, Expr, GeneratedColumn,
+    BinOp, Block, Cell, Column, ColumnRef, ColumnTree, Definition, Document, Expr, GeneratedColumn,
     GeneratedTable, PlotSpec, Table,
 };
 use mm_lexer::{lex, Token, TokenKind};
@@ -49,7 +49,7 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
                 while j < lines.len() && !lines[j].trim_start().starts_with("```") {
                     let l = lines[j].trim_end_matches(['\r', '\n']);
                     if let Some(def) = parse_definition_text(&registry, l.trim(), line_off)? {
-                        doc.definitions.push(def);
+                        doc.blocks.push(Block::Definition(def));
                     }
                     line_off += lines[j].len();
                     j += 1;
@@ -73,6 +73,22 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
             continue;
         }
 
+        // Heading.
+        let hash_count = trimmed.chars().take_while(|c| *c == '#').count();
+        let after: Vec<char> = trimmed.chars().skip(hash_count).collect();
+        if (1..=6).contains(&hash_count) && (after.is_empty() || after[0] == ' ') {
+            let text: String = after.into_iter().collect::<String>().trim().to_string();
+            if !text.is_empty() {
+                doc.blocks.push(Block::Heading {
+                    level: hash_count as u8,
+                    text,
+                });
+            }
+            offset += line_len;
+            i += 1;
+            continue;
+        }
+
         // Table block: consecutive lines starting with '|'.
         if trimmed.starts_with('|') {
             let mut block = Vec::new();
@@ -85,7 +101,7 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
             }
             offset = block_offset;
             if let Some(table) = parse_table(&registry, &block)? {
-                doc.tables.push(table);
+                doc.blocks.push(Block::Table(table));
             }
             continue;
         }
@@ -93,8 +109,8 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         // Plot directive: `@plot(...)`.
         if let Some(rest) = trimmed.strip_prefix("@plot") {
             if let Some(inner) = directive_body(rest) {
-                doc.plots
-                    .push(parse_plot_directive(&registry, inner, offset)?);
+                doc.blocks
+                    .push(Block::Plot(parse_plot_directive(&registry, inner, offset)?));
             }
             offset += line_len;
             i += 1;
@@ -110,18 +126,33 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
                 directive.push_str(lines[j].trim_end_matches(['\r', '\n']).trim());
                 j += 1;
             }
-            doc.generated_tables.push(parse_generated_table_directive(
-                &registry, &directive, offset,
-            )?);
+            doc.blocks
+                .push(Block::GeneratedTable(parse_generated_table_directive(
+                    &registry, &directive, offset,
+                )?));
             offset += lines[i..j].iter().map(|l| l.len()).sum::<usize>();
             i = j;
             continue;
         }
 
-        for (code_start, code) in inline_code_spans(content) {
-            let abs = offset + code_start;
-            if let Some(def) = parse_definition_text(&registry, code, abs)? {
-                doc.definitions.push(def);
+        // Paragraph text and/or inline definitions.
+        let spans = inline_code_spans(content);
+        if spans.is_empty() {
+            if !content.trim().is_empty() {
+                doc.blocks
+                    .push(Block::Paragraph(content.trim().to_string()));
+            }
+        } else {
+            let prose = strip_code_spans(content);
+            let prose = prose.trim();
+            if !prose.is_empty() {
+                doc.blocks.push(Block::Paragraph(prose.to_string()));
+            }
+            for (code_start, code) in spans {
+                let abs = offset + code_start;
+                if let Some(def) = parse_definition_text(&registry, code, abs)? {
+                    doc.blocks.push(Block::Definition(def));
+                }
             }
         }
         offset += line_len;
@@ -129,6 +160,20 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
     }
 
     Ok(doc)
+}
+
+/// Remove inline `` `code` `` spans from a line, keeping the surrounding prose.
+fn strip_code_spans(line: &str) -> String {
+    let mut out = String::new();
+    let mut in_code = false;
+    for ch in line.chars() {
+        if ch == '`' {
+            in_code = !in_code;
+        } else if !in_code {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Extract inline `` `code` `` spans from a single line.
@@ -836,8 +881,9 @@ mod tests {
     #[test]
     fn parses_definition_with_unit() {
         let doc = parse_document("`b = 12.5 m`").unwrap();
-        assert_eq!(doc.definitions.len(), 1);
-        let def = &doc.definitions[0];
+        let defs: Vec<_> = doc.definitions().collect();
+        assert_eq!(defs.len(), 1);
+        let def = defs[0];
         assert_eq!(def.name, "b");
         assert!(matches!(&def.value, Expr::Quantity { value, unit: Some(_) } if *value == 12.5));
         assert!(def.target_unit.is_none());
@@ -847,19 +893,21 @@ mod tests {
     fn parses_weir_document() {
         let src = include_str!("../../../fixtures/weir.calc.md");
         let doc = parse_document(src).unwrap();
-        assert_eq!(doc.definitions.len(), 5);
-        let names: Vec<&str> = doc.definitions.iter().map(|d| d.name.as_str()).collect();
+        let defs: Vec<_> = doc.definitions().collect();
+        assert_eq!(defs.len(), 5);
+        let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["b", "H", "mu", "g", "Q"]);
-        assert!(doc.definitions[4].target_unit.is_some());
-        assert_eq!(doc.tables.len(), 1);
-        assert_eq!(doc.tables[0].columns.len(), 3);
-        assert_eq!(doc.tables[0].rows.len(), 3);
+        assert!(defs[4].target_unit.is_some());
+        let tables: Vec<_> = doc.tables().collect();
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0].columns.len(), 3);
+        assert_eq!(tables[0].rows.len(), 3);
     }
 
     #[test]
     fn parses_power_and_function() {
         let doc = parse_document("`Q = mu * b * sqrt(2 * g) * H^(3/2) -> m^3/s`").unwrap();
-        let q = &doc.definitions[0];
+        let q = doc.definitions().next().unwrap();
         assert_eq!(q.name, "Q");
         assert!(q.target_unit.is_some());
         assert!(matches!(&q.value, Expr::Binary { op: BinOp::Mul, .. }));
@@ -868,7 +916,7 @@ mod tests {
     #[test]
     fn parses_cell_references_in_formula() {
         let doc = parse_document("`x = A2 + @H * 3`").unwrap();
-        let expr = &doc.definitions[0].value;
+        let expr = &doc.definitions().next().unwrap().value;
         assert!(matches!(expr, Expr::Binary { op: BinOp::Add, .. }));
     }
 
@@ -887,7 +935,7 @@ mod tests {
     fn parses_calc_fence_block() {
         let src = "```calc\nb = 12.5 m\nH = 2.4 m\nmu = 0.385\n```\n";
         let doc = parse_document(src).unwrap();
-        let names: Vec<&str> = doc.definitions.iter().map(|d| d.name.as_str()).collect();
+        let names: Vec<&str> = doc.definitions().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["b", "H", "mu"]);
     }
 
@@ -895,8 +943,9 @@ mod tests {
     fn parses_table_cell_formula() {
         let src = "| H [m] | Q [m^3/s] |\n| :--- | :--- |\n| 0.5 | `= mu * A2^(3/2)` |\n";
         let doc = parse_document(src).unwrap();
-        assert_eq!(doc.tables.len(), 1);
-        let table = &doc.tables[0];
+        let tables: Vec<_> = doc.tables().collect();
+        assert_eq!(tables.len(), 1);
+        let table = tables[0];
         assert_eq!(table.columns[0].name, "H");
         assert!(table.columns[0].unit.is_some());
         assert!(matches!(&table.rows[0][0], Cell::Literal(0.5)));

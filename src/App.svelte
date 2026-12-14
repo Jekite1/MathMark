@@ -39,9 +39,7 @@
   let currentPath: string | null = null;
 
   let projection: Projection = {
-    definitions: [],
-    tables: [],
-    plots: [],
+    blocks: [],
     diagnostics: [],
     pills: [],
   };

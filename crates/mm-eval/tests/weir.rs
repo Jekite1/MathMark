@@ -8,11 +8,11 @@ fn weir_fixture_computes_discharge() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/weir.calc.md");
     let text = std::fs::read_to_string(path).expect("fixture exists");
     let doc = parse_document(&text).expect("fixture parses");
-    assert_eq!(doc.definitions.len(), 5);
+    assert_eq!(doc.definitions().count(), 5);
 
     let mut ev = Evaluator::new();
     let mut q = None;
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         let value = ev.eval_definition(def).expect("definition evaluates");
         if def.name == "Q" {
             q = Some(value);

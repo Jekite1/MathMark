@@ -1,19 +1,8 @@
 <script lang="ts">
-  import type { Projection, HeaderGroup } from "./types";
+  import type { Projection } from "./types";
+  import Table from "./Table.svelte";
 
   let { projection }: { projection: Projection } = $props();
-
-  function headerRow(level: HeaderGroup[], ncols: number) {
-    const cells: { label: string; colspan: number }[] = [];
-    let col = 0;
-    for (const g of level) {
-      if (g.start > col) cells.push({ label: "", colspan: g.start - col });
-      cells.push({ label: g.label, colspan: g.end - g.start });
-      col = g.end;
-    }
-    if (col < ncols) cells.push({ label: "", colspan: ncols - col });
-    return cells;
-  }
 </script>
 
 <div class="preview">
@@ -25,84 +14,51 @@
     </div>
   {/if}
 
-  {#if projection.definitions.length > 0}
-    <section>
-      <h2>Definitions</h2>
-      <ul class="defs">
-        {#each projection.definitions as def}
-          <li><code>{def.name}</code><span class="eq">=</span>{def.value}</li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
-  {#each projection.tables as table}
-    <section>
-      <table>
-        <thead>
-          {#each table.header_levels as level}
-            <tr>
-              {#each headerRow(level, table.columns.length) as cell}
-                <th colspan={cell.colspan}>{cell.label}</th>
-              {/each}
-            </tr>
-          {/each}
-          <tr>
-            {#each table.columns as col}
-              <th>{col.name}{col.unit ? ` [${col.unit}]` : ""}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each table.rows as row}
-            <tr>
-              {#each row as cell}
-                <td>{cell ?? ""}</td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </section>
-  {/each}
-
-  {#each projection.plots as svg}
-    <section class="plot">{@html svg}</section>
+  {#each projection.blocks as block}
+    {#if block.type === "heading"}
+      <svelte:element this={`h${block.level}`}>{block.text}</svelte:element>
+    {:else if block.type === "paragraph"}
+      <p>{block.text}</p>
+    {:else if block.type === "definition"}
+      <div class="def">
+        <code>{block.name}</code><span class="eq">=</span>{block.value}
+      </div>
+    {:else if block.type === "table"}
+      <Table table={block.table} />
+    {:else if block.type === "plot"}
+      <section class="plot">{@html block.svg}</section>
+    {/if}
   {/each}
 </div>
 
 <style>
   .preview {
-    padding: 1rem;
+    padding: 1rem 1.5rem;
     overflow: auto;
   }
-  h2 {
+  :global(h1) {
+    font-size: 1.4rem;
+    margin: 1.2rem 0 0.5rem;
+  }
+  :global(h2) {
+    font-size: 1.1rem;
+    margin: 1rem 0 0.4rem;
+  }
+  :global(h3) {
     font-size: 1rem;
-    margin: 1rem 0 0.5rem;
+    margin: 0.8rem 0 0.3rem;
   }
-  .defs {
-    list-style: none;
-    padding: 0;
+  p {
+    margin: 0.4rem 0;
+    color: #444;
+  }
+  .def {
     font-family: ui-monospace, monospace;
+    margin: 0.35rem 0;
   }
-  .defs .eq {
+  .def .eq {
     margin: 0 0.5rem;
     color: #999;
-  }
-  table {
-    border-collapse: collapse;
-    margin: 0.5rem 0 1rem;
-  }
-  th,
-  td {
-    border: 1px solid #ccc;
-    padding: 4px 10px;
-    text-align: right;
-    font-family: ui-monospace, monospace;
-    font-size: 13px;
-  }
-  th {
-    background: #f5f5f5;
   }
   .diagnostics {
     border: 1px solid #f0c0c0;

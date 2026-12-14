@@ -74,7 +74,7 @@ fn cmd_eval(path: PathBuf) -> Result<(), CliError> {
     let buffer = Buffer::new(SourceId(0), text.clone());
     let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
     let mut ev = Evaluator::new();
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         let value = ev
             .eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
@@ -88,16 +88,16 @@ fn cmd_table(path: PathBuf) -> Result<(), CliError> {
     let buffer = Buffer::new(SourceId(0), text.clone());
     let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
     let mut ev = Evaluator::new();
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         ev.eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
     }
-    for table in &doc.tables {
+    for table in doc.tables() {
         let evaluated =
             evaluate(table, &ev).map_err(|e| CliError::Message(format!("table error: {e}")))?;
         print_table(&evaluated);
     }
-    for table in &doc.generated_tables {
+    for table in doc.generated_tables() {
         let evaluated = evaluate_generated(table, &ev)
             .map_err(|e| CliError::Message(format!("table error: {e}")))?;
         print_table(&evaluated);
@@ -110,13 +110,14 @@ fn cmd_plot(path: PathBuf) -> Result<(), CliError> {
     let buffer = Buffer::new(SourceId(0), text.clone());
     let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
     let mut ev = Evaluator::new();
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         ev.eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
     }
-    for spec in &doc.plots {
-        let data = sample(spec, &doc.definitions, &ev)
-            .map_err(|e| CliError::Message(format!("plot error: {e}")))?;
+    let defs: Vec<_> = doc.definitions().cloned().collect();
+    for spec in doc.plots() {
+        let data =
+            sample(spec, &defs, &ev).map_err(|e| CliError::Message(format!("plot error: {e}")))?;
         println!("{}", svg(&data, 640.0, 420.0));
     }
     Ok(())
@@ -135,27 +136,26 @@ fn evaluate_document(path: &PathBuf) -> Result<EvaluatedDoc, CliError> {
     let mut ev = Evaluator::new();
 
     let mut definitions = Vec::new();
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         let value = ev
             .eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
         definitions.push((def.name.clone(), value.to_string()));
     }
     let mut tables = Vec::new();
-    for t in &doc.tables {
+    for t in doc.tables() {
         tables.push(evaluate(t, &ev).map_err(|e| CliError::Message(format!("table error: {e}")))?);
     }
-    for t in &doc.generated_tables {
+    for t in doc.generated_tables() {
         tables.push(
             evaluate_generated(t, &ev)
                 .map_err(|e| CliError::Message(format!("table error: {e}")))?,
         );
     }
     let mut plots = Vec::new();
-    for spec in &doc.plots {
-        plots.push(
-            sample(spec, &doc.definitions, &ev).map_err(|e| CliError::Message(e.to_string()))?,
-        );
+    let defs: Vec<_> = doc.definitions().cloned().collect();
+    for spec in doc.plots() {
+        plots.push(sample(spec, &defs, &ev).map_err(|e| CliError::Message(e.to_string()))?);
     }
     Ok(EvaluatedDoc {
         definitions,

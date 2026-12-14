@@ -9,13 +9,14 @@ fn weir_plot_samples_discharge_curve() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/weir.calc.md");
     let text = std::fs::read_to_string(path).expect("fixture exists");
     let doc = parse_document(&text).expect("fixture parses");
-    assert_eq!(doc.plots.len(), 1);
+    assert_eq!(doc.plots().count(), 1);
 
     let mut ev = Evaluator::new();
-    for def in &doc.definitions {
+    for def in doc.definitions() {
         ev.eval_definition(def).expect("definition evaluates");
     }
-    let data = sample(&doc.plots[0], &doc.definitions, &ev).expect("plot samples");
+    let defs: Vec<_> = doc.definitions().cloned().collect();
+    let data = sample(doc.plots().next().expect("plot"), &defs, &ev).expect("plot samples");
 
     let n = data.series.points.len();
     assert!(n > 2);
