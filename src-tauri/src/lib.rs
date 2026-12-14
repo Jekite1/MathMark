@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use mm_eval::Evaluator;
 use mm_export::svg;
-use mm_parser::{Pill, PillKind, parse_document, pills};
+use mm_parser::{PillKind, parse_document, pills};
 use mm_plot::sample;
 use mm_table::{EvaluatedTable, evaluate, evaluate_generated};
 
@@ -68,15 +68,15 @@ fn compute(source: String) -> Projection {
         Err(e) => {
             diagnostics.push(DiagnosticItem {
                 message: e.message,
-                start: e.span.start as usize,
-                end: e.span.end as usize,
+                start: char_offset(&source, e.span.start as usize),
+                end: char_offset(&source, e.span.end as usize),
             });
             return Projection {
                 definitions: Vec::new(),
                 tables: Vec::new(),
                 plots: Vec::new(),
                 diagnostics,
-                pills: pills(&source).into_iter().map(PillItem::from).collect(),
+                pills: pills_to_items(&source),
             };
         }
     };
@@ -136,7 +136,7 @@ fn compute(source: String) -> Projection {
         tables,
         plots,
         diagnostics,
-        pills: pills(&source).into_iter().map(PillItem::from).collect(),
+        pills: pills_to_items(&source),
     }
 }
 
@@ -174,24 +174,35 @@ impl From<&EvaluatedTable> for TableItem {
     }
 }
 
-impl From<Pill> for PillItem {
-    fn from(p: Pill) -> Self {
-        PillItem {
-            kind: match p.kind {
-                PillKind::Number => "number",
-                PillKind::Variable => "variable",
-                PillKind::Function => "function",
-                PillKind::Unit => "unit",
-                PillKind::CellRef => "cellref",
-                PillKind::String => "string",
-                PillKind::Operator => "operator",
-                PillKind::Punct => "punct",
-            }
-            .to_string(),
-            start: p.start as usize,
-            end: p.end as usize,
-        }
+/// Convert a byte offset to a Unicode scalar offset (the frontend works in
+/// characters, not bytes).
+fn char_offset(source: &str, byte: usize) -> usize {
+    source[..byte.min(source.len())].chars().count()
+}
+
+fn pills_to_items(source: &str) -> Vec<PillItem> {
+    pills(source)
+        .into_iter()
+        .map(|p| PillItem {
+            kind: pill_kind_str(p.kind),
+            start: char_offset(source, p.start as usize),
+            end: char_offset(source, p.end as usize),
+        })
+        .collect()
+}
+
+fn pill_kind_str(kind: PillKind) -> String {
+    match kind {
+        PillKind::Number => "number",
+        PillKind::Variable => "variable",
+        PillKind::Function => "function",
+        PillKind::Unit => "unit",
+        PillKind::CellRef => "cellref",
+        PillKind::String => "string",
+        PillKind::Operator => "operator",
+        PillKind::Punct => "punct",
     }
+    .to_string()
 }
 
 /// Read a document from disk.
