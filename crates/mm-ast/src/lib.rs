@@ -84,11 +84,21 @@ pub enum Cell {
     Formula { expr: Expr, span: Span },
 }
 
-/// A plot directive: `@plot(series, var = start..end [unit])`.
+/// Where a plot gets its data from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlotSeries {
+    /// An expression sampled over a range (`@plot(Q(H), H = 0..3 m)`).
+    Expr(Expr),
+    /// Columns of a named evaluated table (`@plot(table(q_h), x = H, y = Q)`).
+    Table { table: String, x: String, y: String },
+}
+
+/// A plot directive: `@plot(series, var = start..end [unit])` or
+/// `@plot(table(name), x = col, y = col)`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotSpec {
-    /// The series expression (may be `name(var)` sugar or a plain expression).
-    pub series: Expr,
+    /// The expression or table-backed series.
+    pub series: PlotSeries,
     /// The independent variable name.
     pub independent: String,
     /// The sampling range (start, end) in the independent variable's units.

@@ -1909,6 +1909,7 @@ dependencies = [
 name = "mm-cli"
 version = "0.1.0"
 dependencies = [
+ "mm-ast",
  "mm-eval",
  "mm-export",
  "mm-parser",
@@ -1923,14 +1924,17 @@ name = "mm-eval"
 version = "0.1.0"
 dependencies = [
  "mm-ast",
+ "mm-graph",
  "mm-parser",
  "mm-units",
+ "mm-util",
 ]
 
 [[package]]
 name = "mm-export"
 version = "0.1.0"
 dependencies = [
+ "mm-ast",
  "mm-plot",
  "mm-table",
  "mm-units",
@@ -1964,6 +1968,7 @@ dependencies = [
  "mm-ast",
  "mm-eval",
  "mm-parser",
+ "mm-table",
  "mm-units",
 ]
 

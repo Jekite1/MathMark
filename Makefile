@@ -31,9 +31,13 @@ plot:
 export:
 	$(CARGO) run -p mm-cli -- export fixtures/weir.calc.md
 
-# Emit a Typst document.
+# Emit a Typst document (with CeTZ plots).
 typst:
 	$(CARGO) run -p mm-cli -- typst fixtures/weir.calc.md
+
+# Emit a LaTeX document (with pgfplots figures).
+latex:
+	$(CARGO) run -p mm-cli -- latex fixtures/weir.calc.md
 
 fmt:
 	$(CARGO) fmt

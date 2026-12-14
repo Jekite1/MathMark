@@ -1,12 +1,71 @@
 //! Unit-aware expression evaluation with substitution and built-ins.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use mm_ast::{BinOp, ColumnRef, Definition, Expr};
+use mm_graph::{Graph, GraphError};
 use mm_units::{format_number, Quantity, UnitError, UnitExpr};
 
 pub mod typeset;
+
+/// Collect the variable names referenced by an expression.
+pub fn collect_vars(expr: &Expr, out: &mut HashSet<String>) {
+    match expr {
+        Expr::Quantity { .. } | Expr::CellRef(_) => {}
+        Expr::Var(name) => {
+            out.insert(name.clone());
+        }
+        Expr::Neg(inner) => collect_vars(inner, out),
+        Expr::Binary { lhs, rhs, .. } => {
+            collect_vars(lhs, out);
+            collect_vars(rhs, out);
+        }
+        Expr::Call { args, .. } => {
+            for arg in args {
+                collect_vars(arg, out);
+            }
+        }
+    }
+}
+
+/// Build a dependency graph of definitions and return an evaluation order
+/// (indices into `defs`) where dependencies come before their dependents.
+/// Later definitions with the same name override earlier ones.
+pub fn definition_graph(defs: &[Definition]) -> Result<(Graph, Vec<usize>), GraphError> {
+    let mut latest: HashMap<&str, usize> = HashMap::new();
+    for (i, def) in defs.iter().enumerate() {
+        latest.insert(def.name.as_str(), i);
+    }
+    let mut graph = Graph::new();
+    for name in latest.keys() {
+        graph.add_node(*name);
+    }
+    for (name, &idx) in &latest {
+        let mut vars = HashSet::new();
+        collect_vars(&defs[idx].value, &mut vars);
+        let deps: Vec<String> = vars
+            .into_iter()
+            .filter(|v| latest.contains_key(v.as_str()))
+            .collect();
+        graph.set_dependencies(*name, deps)?;
+    }
+    let order_names = graph.topological_order()?;
+    let order: Vec<usize> = order_names
+        .iter()
+        .filter_map(|n| latest.get(n.as_str()).copied())
+        .collect();
+    Ok((graph, order))
+}
+
+/// Variables referenced by a definition's expression, sorted.
+pub fn definition_dependencies(def: &Definition) -> Vec<String> {
+    let mut vars = HashSet::new();
+    collect_vars(&def.value, &mut vars);
+    let mut deps: Vec<String> = vars.into_iter().collect();
+    deps.sort();
+    deps
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvalError {
@@ -23,6 +82,7 @@ pub enum EvalError {
     },
     ExponentNotScalar,
     Unit(UnitError),
+    Plot(String),
 }
 
 impl fmt::Display for EvalError {
@@ -44,6 +104,7 @@ impl fmt::Display for EvalError {
             }
             EvalError::ExponentNotScalar => write!(f, "exponent must be dimensionless"),
             EvalError::Unit(e) => write!(f, "{e}"),
+            EvalError::Plot(message) => write!(f, "{message}"),
         }
     }
 }
@@ -303,6 +364,7 @@ impl Evaluator {
 mod tests {
     use super::*;
     use mm_ast::{BinOp, Expr};
+    use mm_parser::parse_document;
     use mm_units::Dimension;
 
     fn num(v: f64) -> Expr {
@@ -351,10 +413,12 @@ mod tests {
         let length = UnitExpr {
             scale: 1.0,
             dim: Dimension::length(),
+            offset: 0.0,
         };
         let time = UnitExpr {
             scale: 1.0,
             dim: Dimension::time(),
+            offset: 0.0,
         };
         ev.define("a", Quantity::new(1.0, length));
         ev.define("t", Quantity::new(1.0, time));
@@ -416,5 +480,30 @@ mod tests {
         vars.insert("b".to_string(), Quantity::scalar(3.0));
         assert_eq!(render(&expr, &vars, false), "a · b^2");
         assert_eq!(render(&expr, &vars, true), "2 · 3^2");
+    }
+
+    #[test]
+    fn dependency_graph_allows_out_of_order_definitions() {
+        let doc = parse_document("`a = b * 2`\n`b = 3`\n").unwrap();
+        let defs: Vec<Definition> = doc.definitions().cloned().collect();
+        let (graph, order) = definition_graph(&defs).unwrap();
+        assert_eq!(graph.dependencies_of("a"), vec!["b".to_string()]);
+        let names: Vec<&str> = order.iter().map(|i| defs[*i].name.as_str()).collect();
+        assert_eq!(names, vec!["b", "a"]);
+        let mut ev = Evaluator::new();
+        for i in order {
+            ev.eval_definition(&defs[i]).unwrap();
+        }
+        assert_eq!(ev.get("a").unwrap().magnitude, 6.0);
+    }
+
+    #[test]
+    fn dependency_graph_detects_cycles() {
+        let doc = parse_document("`a = b + 1`\n`b = a + 1`\n").unwrap();
+        let defs: Vec<Definition> = doc.definitions().cloned().collect();
+        assert!(matches!(
+            definition_graph(&defs),
+            Err(GraphError::Cycle { .. })
+        ));
     }
 }

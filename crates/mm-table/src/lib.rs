@@ -10,6 +10,8 @@ use mm_units::{Quantity, UnitExpr};
 /// A table with every cell evaluated to a quantity (or empty).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvaluatedTable {
+    /// Optional name of a generated table (`@table(name, ...)`).
+    pub name: Option<String>,
     pub columns: Vec<Column>,
     pub rows: Vec<Vec<Option<Quantity>>>,
     /// Multi-level header: per level, group labels with their leaf column span.
@@ -68,6 +70,7 @@ pub fn evaluate(table: &Table, ev: &Evaluator) -> Result<EvaluatedTable, EvalErr
     }
 
     Ok(EvaluatedTable {
+        name: None,
         columns: table.columns.clone(),
         rows: grid,
         header_levels: Vec::new(),
@@ -87,11 +90,27 @@ pub fn evaluate_generated(
     let step = table.step.unwrap_or((end - start) / 10.0);
     let n = ((end - start) / step).round() as usize + 1;
 
-    let columns: Vec<Column> = leaves
-        .iter()
-        .map(|c| Column {
-            name: c.name.clone(),
-            unit: c.target_unit,
+    // The independent sweep variable is always the first column so tables are
+    // self-describing and can feed `@plot(table(name), x = ..., y = ...)`.
+    let mut columns: Vec<Column> = vec![Column {
+        name: table.independent.clone(),
+        unit: table.unit,
+    }];
+    columns.extend(leaves.iter().map(|c| Column {
+        name: c.name.clone(),
+        unit: c.target_unit,
+    }));
+    let header_levels: Vec<Vec<HeaderGroup>> = header_levels
+        .into_iter()
+        .map(|level| {
+            level
+                .into_iter()
+                .map(|g| HeaderGroup {
+                    label: g.label,
+                    start: g.start + 1,
+                    end: g.end + 1,
+                })
+                .collect()
         })
         .collect();
 
@@ -99,7 +118,8 @@ pub fn evaluate_generated(
     for i in 0..n {
         let x = start + i as f64 * step;
         let x_q = Quantity::new(x, unit);
-        let mut row = Vec::with_capacity(leaves.len());
+        let mut row = Vec::with_capacity(leaves.len() + 1);
+        row.push(Some(x_q));
         for col in &leaves {
             let q = vars.eval_override(&col.formula, &table.independent, x_q)?;
             let q = match col.target_unit {
@@ -111,11 +131,13 @@ pub fn evaluate_generated(
         rows.push(row);
     }
 
+    let width = leaves.len() + 1;
     Ok(EvaluatedTable {
+        name: table.name.clone(),
         columns,
         rows,
         header_levels,
-        spans: vec![vec![None; leaves.len()]; n],
+        spans: vec![vec![None; width]; n],
     })
 }
 
@@ -212,6 +234,7 @@ mod tests {
         Some(UnitExpr {
             scale: 1.0,
             dim: Dimension::length(),
+            offset: 0.0,
         })
     }
 
@@ -251,9 +274,13 @@ mod tests {
         let ev = Evaluator::new();
         let result = evaluate_generated(&table, &ev).unwrap();
         assert_eq!(result.rows.len(), 3); // x = 0, 0.5, 1
+        assert_eq!(result.columns[0].name, "x");
         assert_eq!(result.rows[0][0].unwrap().magnitude, 0.0);
-        assert_eq!(result.rows[1][0].unwrap().magnitude, 0.25);
+        assert_eq!(result.rows[1][0].unwrap().magnitude, 0.5);
         assert_eq!(result.rows[2][0].unwrap().magnitude, 1.0);
+        assert_eq!(result.rows[0][1].unwrap().magnitude, 0.0);
+        assert_eq!(result.rows[1][1].unwrap().magnitude, 0.25);
+        assert_eq!(result.rows[2][1].unwrap().magnitude, 1.0);
     }
 
     #[test]
@@ -270,6 +297,7 @@ mod tests {
                     unit: Some(UnitExpr {
                         scale: 1.0,
                         dim: Dimension::volume() / Dimension::time(),
+                        offset: 0.0,
                     }),
                 },
             ],

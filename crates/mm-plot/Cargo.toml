@@ -10,6 +10,7 @@ description = "Plot specification sampling and series/axis evaluation."
 mm-ast = { workspace = true }
 mm-units = { workspace = true }
 mm-eval = { workspace = true }
+mm-table = { workspace = true }
 
 [dev-dependencies]
 mm-parser = { workspace = true }

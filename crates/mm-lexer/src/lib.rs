@@ -70,8 +70,9 @@ pub fn lex(input: &str, base: usize) -> Vec<Token> {
             continue;
         }
 
-        // Identifier (Unicode alphabetic start, alphanumeric + '_' continue).
-        if c == '_' || c.is_alphabetic() {
+        // Identifier (Unicode alphabetic or degree sign start, alphanumeric +
+        // '_' continue; the degree sign enables units like °C / °F).
+        if c == '_' || c == '°' || c.is_alphabetic() {
             i += 1;
             while i < chars.len() {
                 let (_, nc) = chars[i];

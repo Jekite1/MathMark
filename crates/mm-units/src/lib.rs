@@ -5,9 +5,9 @@
 //! `f64` exponents so compound units like `m^3/s` and powers like `H^(3/2)`
 //! (`length^1.5`) are exact in the common cases.
 //!
-//! Affine temperature units (°C, °F) are intentionally *not* registered yet:
-//! they need offset handling at the input/output boundary (see the `offset`
-//! field on [`Unit`]), tracked as a follow-up.
+//! Affine temperature units (°C / degC and °F / degF) are registered with an
+//! offset: coherent kelvin = magnitude * scale + offset. Arithmetic involving
+//! affine units happens in coherent kelvin; differences are returned in K.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -157,28 +157,61 @@ impl fmt::Display for Dimension {
     }
 }
 
-/// A unit expression: a scale factor (relative to coherent SI) and a dimension.
+/// A unit expression: a scale factor (relative to coherent SI), a dimension,
+/// and an offset for affine units (°C, °F). For linear units `offset == 0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UnitExpr {
     pub scale: f64,
     pub dim: Dimension,
+    pub offset: f64,
 }
 
 impl UnitExpr {
     pub const SCALAR: UnitExpr = UnitExpr {
         scale: 1.0,
         dim: Dimension::SCALAR,
+        offset: 0.0,
     };
+
+    /// A linear unit (offset 0).
+    pub fn linear(scale: f64, dim: Dimension) -> Self {
+        UnitExpr {
+            scale,
+            dim,
+            offset: 0.0,
+        }
+    }
 
     pub fn is_scalar(self) -> bool {
         self.dim.is_scalar()
+    }
+
+    pub fn is_affine(self) -> bool {
+        self.offset != 0.0
     }
 
     pub fn pow(self, n: f64) -> Self {
         UnitExpr {
             scale: self.scale.powf(n),
             dim: self.dim.pow(n),
+            offset: 0.0,
         }
+    }
+}
+
+impl fmt::Display for UnitExpr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.offset != 0.0 {
+            if (self.scale - 1.0).abs() < 1e-9 && (self.offset - 273.15).abs() < 1e-6 {
+                return f.write_str("°C");
+            }
+            if (self.scale - 5.0 / 9.0).abs() < 1e-9
+                && (self.offset - 255.372_222_222_222_2).abs() < 1e-4
+            {
+                return f.write_str("°F");
+            }
+        }
+        write!(f, "{}", self.dim)
     }
 }
 
@@ -188,6 +221,7 @@ impl std::ops::Mul for UnitExpr {
         UnitExpr {
             scale: self.scale * rhs.scale,
             dim: self.dim * rhs.dim,
+            offset: 0.0,
         }
     }
 }
@@ -198,6 +232,7 @@ impl std::ops::Div for UnitExpr {
         UnitExpr {
             scale: self.scale / rhs.scale,
             dim: self.dim / rhs.dim,
+            offset: 0.0,
         }
     }
 }
@@ -228,17 +263,39 @@ impl Quantity {
         self.unit.is_scalar()
     }
 
-    pub fn pow(self, exp: f64) -> Self {
-        Quantity {
-            magnitude: self.magnitude.powf(exp),
-            unit: self.unit.pow(exp),
+    /// Coherent SI value (affine temperatures become kelvin).
+    fn to_coherent(self) -> Self {
+        if self.unit.is_affine() {
+            Quantity {
+                magnitude: self.magnitude * self.unit.scale + self.unit.offset,
+                unit: UnitExpr::linear(1.0, self.unit.dim),
+            }
+        } else {
+            self
         }
     }
 
-    /// Add two quantities of matching dimension (result keeps `self`'s unit).
+    pub fn pow(self, exp: f64) -> Self {
+        let base = self.to_coherent();
+        Quantity {
+            magnitude: base.magnitude.powf(exp),
+            unit: base.unit.pow(exp),
+        }
+    }
+
+    /// Add two quantities of matching dimension. When either operand is affine
+    /// the arithmetic happens in coherent kelvin and is converted back to
+    /// `self`'s unit.
     pub fn checked_add(self, rhs: Self) -> Result<Self, UnitError> {
         if !self.unit.dim.approx_eq(rhs.unit.dim) {
             return Err(UnitError::dimension_mismatch(self.unit, rhs.unit));
+        }
+        if self.unit.is_affine() || rhs.unit.is_affine() {
+            let sum = self.to_coherent().magnitude + rhs.to_coherent().magnitude;
+            return Ok(Quantity {
+                magnitude: (sum - self.unit.offset) / self.unit.scale,
+                unit: self.unit,
+            });
         }
         let rhs_in_lhs = rhs.magnitude * rhs.unit.scale / self.unit.scale;
         Ok(Quantity {
@@ -247,10 +304,24 @@ impl Quantity {
         })
     }
 
-    /// Subtract two quantities of matching dimension.
+    /// Subtract two quantities of matching dimension. A difference involving
+    /// an affine unit is returned as a coherent temperature difference (K).
     pub fn checked_sub(self, rhs: Self) -> Result<Self, UnitError> {
         if !self.unit.dim.approx_eq(rhs.unit.dim) {
             return Err(UnitError::dimension_mismatch(self.unit, rhs.unit));
+        }
+        if self.unit.is_affine() || rhs.unit.is_affine() {
+            let diff = self.to_coherent().magnitude - rhs.to_coherent().magnitude;
+            if self.unit.is_affine() {
+                return Ok(Quantity {
+                    magnitude: diff,
+                    unit: UnitExpr::linear(1.0, self.unit.dim),
+                });
+            }
+            return Ok(Quantity {
+                magnitude: diff / self.unit.scale,
+                unit: self.unit,
+            });
         }
         let rhs_in_lhs = rhs.magnitude * rhs.unit.scale / self.unit.scale;
         Ok(Quantity {
@@ -264,9 +335,9 @@ impl Quantity {
         if !self.unit.dim.approx_eq(target.dim) {
             return Err(UnitError::dimension_mismatch(self.unit, target));
         }
-        let coherent = self.magnitude * self.unit.scale;
+        let coherent = self.magnitude * self.unit.scale + self.unit.offset;
         Ok(Quantity {
-            magnitude: coherent / target.scale,
+            magnitude: (coherent - target.offset) / target.scale,
             unit: target,
         })
     }
@@ -285,9 +356,11 @@ impl std::ops::Neg for Quantity {
 impl std::ops::Mul for Quantity {
     type Output = Quantity;
     fn mul(self, rhs: Self) -> Self {
+        let lhs = self.to_coherent();
+        let rhs = rhs.to_coherent();
         Quantity {
-            magnitude: self.magnitude * rhs.magnitude,
-            unit: self.unit * rhs.unit,
+            magnitude: lhs.magnitude * rhs.magnitude,
+            unit: lhs.unit * rhs.unit,
         }
     }
 }
@@ -295,9 +368,11 @@ impl std::ops::Mul for Quantity {
 impl std::ops::Div for Quantity {
     type Output = Quantity;
     fn div(self, rhs: Self) -> Self {
+        let lhs = self.to_coherent();
+        let rhs = rhs.to_coherent();
         Quantity {
-            magnitude: self.magnitude / rhs.magnitude,
-            unit: self.unit / rhs.unit,
+            magnitude: lhs.magnitude / rhs.magnitude,
+            unit: lhs.unit / rhs.unit,
         }
     }
 }
@@ -305,11 +380,10 @@ impl std::ops::Div for Quantity {
 impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let num = format_number(self.magnitude);
-        let dim = self.unit.dim;
-        if dim.is_scalar() {
+        if self.unit.is_scalar() {
             f.write_str(&num)
         } else {
-            write!(f, "{num} {dim}")
+            write!(f, "{num} {}", self.unit)
         }
     }
 }
@@ -392,6 +466,7 @@ impl Unit {
         UnitExpr {
             scale: self.scale,
             dim: self.dim,
+            offset: self.offset,
         }
     }
 }
@@ -436,6 +511,24 @@ impl UnitRegistry {
         add("W", Dimension::power(), 1.0);
         add("Hz", Dimension::frequency(), 1.0);
 
+        // Affine temperatures (coherent value = magnitude * scale + offset).
+        let add_affine = |sym: &str, scale: f64, offset: f64| Unit {
+            symbol: sym.to_string(),
+            dim: Dimension::temperature(),
+            scale,
+            offset,
+        };
+        by_symbol.insert("°C".to_string(), add_affine("°C", 1.0, 273.15));
+        by_symbol.insert(
+            "°F".to_string(),
+            add_affine("°F", 5.0 / 9.0, 255.372_222_222_222_2),
+        );
+        by_symbol.insert("degC".to_string(), add_affine("°C", 1.0, 273.15));
+        by_symbol.insert(
+            "degF".to_string(),
+            add_affine("°F", 5.0 / 9.0, 255.372_222_222_222_2),
+        );
+
         UnitRegistry { by_symbol }
     }
 
@@ -452,6 +545,7 @@ mod tests {
         UnitExpr {
             scale: 1.0,
             dim: Dimension::length(),
+            offset: 0.0,
         }
     }
 
@@ -473,6 +567,7 @@ mod tests {
             UnitExpr {
                 scale: 1.0,
                 dim: Dimension::length() / Dimension::time().pow(2.0),
+                offset: 0.0,
             },
         );
         let h = Quantity::new(2.4, length_unit());
@@ -490,6 +585,7 @@ mod tests {
             UnitExpr {
                 scale: 1.0,
                 dim: Dimension::time(),
+                offset: 0.0,
             },
         );
         assert!(a.checked_add(t).is_err());
@@ -503,6 +599,7 @@ mod tests {
         let km = UnitExpr {
             scale: 1e3,
             dim: Dimension::length(),
+            offset: 0.0,
         };
         let conv = q.convert_to(km).unwrap();
         assert!((conv.magnitude - 1.0).abs() < 1e-12);
@@ -514,6 +611,30 @@ mod tests {
         assert_eq!(dim.to_string(), "m^3/s");
         assert_eq!(Dimension::length().to_string(), "m");
         assert_eq!(Dimension::SCALAR.to_string(), "");
+    }
+
+    #[test]
+    fn affine_temperature_conversions() {
+        let reg = UnitRegistry::si();
+        let c = reg.get("°C").unwrap().as_expr();
+        let f = reg.get("°F").unwrap().as_expr();
+        let k = reg.get("K").unwrap().as_expr();
+        let t = Quantity::new(20.0, c);
+        assert_eq!(t.to_string(), "20 °C");
+        let in_k = t.convert_to(k).unwrap();
+        assert!((in_k.magnitude - 293.15).abs() < 1e-9);
+        let in_f = t.convert_to(f).unwrap();
+        assert!((in_f.magnitude - 68.0).abs() < 1e-9);
+        assert_eq!(in_f.to_string(), "68 °F");
+        let back = in_f.convert_to(c).unwrap();
+        assert!((back.magnitude - 20.0).abs() < 1e-9);
+        // Difference of two temperatures is a coherent kelvin difference.
+        let d = Quantity::new(30.0, c)
+            .checked_sub(Quantity::new(20.0, c))
+            .unwrap();
+        assert!((d.magnitude - 10.0).abs() < 1e-9);
+        assert_eq!(d.unit.dim, Dimension::temperature());
+        assert!(!d.unit.is_affine());
     }
 
     #[test]

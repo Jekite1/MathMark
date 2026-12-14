@@ -6,7 +6,7 @@
 
 use mm_ast::{
     BinOp, Block, Cell, Column, ColumnRef, ColumnTree, Definition, Document, Expr, GeneratedColumn,
-    GeneratedTable, PlotSpec, Table,
+    GeneratedTable, PlotSeries, PlotSpec, Table,
 };
 use mm_lexer::{lex, Token, TokenKind};
 use mm_units::{UnitExpr, UnitRegistry};
@@ -260,7 +260,41 @@ fn parse_plot_directive(
 ) -> Result<PlotSpec, ParseError> {
     let tokens = lex(text, base);
     let mut parser = Parser::new(tokens, registry);
-    let series = parser.parse_expr()?;
+    // Table-backed plot: `table(name), x = col, y = col` (or `table(name), col, col`).
+    if matches!(parser.peek_kind(), Some(TokenKind::Ident(name)) if name == "table") {
+        parser.bump();
+        parser.expect(TokenKind::LParen, "expected '(' after table")?;
+        let table = parser.expect_ident("expected a table name")?;
+        parser.expect(TokenKind::RParen, "expected ')' after table name")?;
+        parser.expect(TokenKind::Comma, "expected ',' after table plot")?;
+        let first = parser.expect_ident("expected the x column name")?;
+        let (x, y) = if parser.peek_is(&TokenKind::Eq) {
+            if first != "x" {
+                return Err(parser.error("expected 'x = <column>' in table plot"));
+            }
+            parser.bump();
+            let x_col = parser.expect_ident("expected the x column name")?;
+            parser.expect(TokenKind::Comma, "expected ',' between x and y")?;
+            let second = parser.expect_ident("expected 'y = <column>'")?;
+            if second != "y" {
+                return Err(parser.error("expected 'y = <column>' in table plot"));
+            }
+            parser.expect(TokenKind::Eq, "expected '=' in table plot")?;
+            let y_col = parser.expect_ident("expected the y column name")?;
+            (x_col, y_col)
+        } else {
+            parser.expect(TokenKind::Comma, "expected ',' between x and y columns")?;
+            let y_col = parser.expect_ident("expected the y column name")?;
+            (first, y_col)
+        };
+        return Ok(PlotSpec {
+            series: PlotSeries::Table { table, x, y },
+            independent: "x".to_string(),
+            range: (0.0, 0.0),
+            unit: None,
+        });
+    }
+    let series = PlotSeries::Expr(parser.parse_expr()?);
     parser.expect(TokenKind::Comma, "expected ',' in plot directive")?;
     let independent = parser.expect_ident("expected an independent variable")?;
     parser.expect(TokenKind::Eq, "expected '=' in plot range")?;
@@ -974,5 +1008,33 @@ mod tests {
         assert!(table.columns[0].unit.is_some());
         assert!(matches!(&table.rows[0][0], Cell::Literal(0.5)));
         assert!(matches!(&table.rows[0][1], Cell::Formula { .. }));
+    }
+
+    #[test]
+    fn parses_table_backed_plot() {
+        let src = "@plot(table(q_h), x = H, y = Q)\n";
+        let doc = parse_document(src).unwrap();
+        let spec = doc.plots().next().unwrap();
+        assert_eq!(
+            spec.series,
+            PlotSeries::Table {
+                table: "q_h".into(),
+                x: "H".into(),
+                y: "Q".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn parses_affine_temperature_units() {
+        let src = "`t = 20 °C`\n`f = 68 °F`\n";
+        let doc = parse_document(src).unwrap();
+        let defs: Vec<_> = doc.definitions().collect();
+        assert_eq!(defs.len(), 2);
+        let unit = match &defs[0].value {
+            Expr::Quantity { unit: Some(u), .. } => *u,
+            other => panic!("expected quantity, got {other:?}"),
+        };
+        assert_eq!(unit.to_string(), "°C");
     }
 }

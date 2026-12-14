@@ -6,8 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use mm_ast::Definition;
 use mm_eval::Evaluator;
-use mm_export::{page, svg, table_html, typst_document};
+use mm_export::{latex_document, page, svg, table_html, typst_document};
 use mm_parser::parse_document;
 use mm_plot::{sample, PlotData};
 use mm_table::{evaluate, evaluate_generated, EvaluatedTable};
@@ -56,6 +57,10 @@ fn run() -> Result<(), CliError> {
             let path = args.get(1).map(PathBuf::from).ok_or(CliError::Usage)?;
             cmd_typst(path)
         }
+        "latex" => {
+            let path = args.get(1).map(PathBuf::from).ok_or(CliError::Usage)?;
+            cmd_latex(path)
+        }
         _ => cmd_stats(PathBuf::from(first)),
     }
 }
@@ -74,7 +79,11 @@ fn cmd_eval(path: PathBuf) -> Result<(), CliError> {
     let buffer = Buffer::new(SourceId(0), text.clone());
     let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
     let mut ev = Evaluator::new();
-    for def in doc.definitions() {
+    let defs: Vec<Definition> = doc.definitions().cloned().collect();
+    let (_, order) =
+        mm_eval::definition_graph(&defs).map_err(|e| CliError::Message(e.to_string()))?;
+    for idx in order {
+        let def = &defs[idx];
         let value = ev
             .eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
@@ -88,7 +97,11 @@ fn cmd_table(path: PathBuf) -> Result<(), CliError> {
     let buffer = Buffer::new(SourceId(0), text.clone());
     let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
     let mut ev = Evaluator::new();
-    for def in doc.definitions() {
+    let defs: Vec<Definition> = doc.definitions().cloned().collect();
+    let (_, order) =
+        mm_eval::definition_graph(&defs).map_err(|e| CliError::Message(e.to_string()))?;
+    for idx in order {
+        let def = &defs[idx];
         ev.eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
     }
@@ -110,14 +123,29 @@ fn cmd_plot(path: PathBuf) -> Result<(), CliError> {
     let buffer = Buffer::new(SourceId(0), text.clone());
     let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
     let mut ev = Evaluator::new();
-    for def in doc.definitions() {
+    let defs: Vec<Definition> = doc.definitions().cloned().collect();
+    let (_, order) =
+        mm_eval::definition_graph(&defs).map_err(|e| CliError::Message(e.to_string()))?;
+    for idx in order {
+        let def = &defs[idx];
         ev.eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
     }
-    let defs: Vec<_> = doc.definitions().cloned().collect();
+    let mut tables: Vec<EvaluatedTable> = Vec::new();
+    for table in doc.tables() {
+        tables.push(
+            evaluate(table, &ev).map_err(|e| CliError::Message(format!("table error: {e}")))?,
+        );
+    }
+    for table in doc.generated_tables() {
+        tables.push(
+            evaluate_generated(table, &ev)
+                .map_err(|e| CliError::Message(format!("table error: {e}")))?,
+        );
+    }
     for spec in doc.plots() {
-        let data =
-            sample(spec, &defs, &ev).map_err(|e| CliError::Message(format!("plot error: {e}")))?;
+        let data = sample(spec, &defs, &ev, &tables)
+            .map_err(|e| CliError::Message(format!("plot error: {e}")))?;
         println!("{}", svg(&data, 640.0, 420.0));
     }
     Ok(())
@@ -134,9 +162,13 @@ fn evaluate_document(path: &PathBuf) -> Result<EvaluatedDoc, CliError> {
     let buffer = Buffer::new(SourceId(0), text.clone());
     let doc = parse_document(&text).map_err(|e| parse_error(&buffer, &e))?;
     let mut ev = Evaluator::new();
+    let defs: Vec<Definition> = doc.definitions().cloned().collect();
+    let (_, order) =
+        mm_eval::definition_graph(&defs).map_err(|e| CliError::Message(e.to_string()))?;
 
     let mut definitions = Vec::new();
-    for def in doc.definitions() {
+    for idx in order {
+        let def = &defs[idx];
         let value = ev
             .eval_definition(def)
             .map_err(|e| CliError::Message(format!("error in '{}': {e}", def.name)))?;
@@ -153,9 +185,9 @@ fn evaluate_document(path: &PathBuf) -> Result<EvaluatedDoc, CliError> {
         );
     }
     let mut plots = Vec::new();
-    let defs: Vec<_> = doc.definitions().cloned().collect();
     for spec in doc.plots() {
-        plots.push(sample(spec, &defs, &ev).map_err(|e| CliError::Message(e.to_string()))?);
+        plots
+            .push(sample(spec, &defs, &ev, &tables).map_err(|e| CliError::Message(e.to_string()))?);
     }
     Ok(EvaluatedDoc {
         definitions,
@@ -186,7 +218,19 @@ fn cmd_export(path: PathBuf) -> Result<(), CliError> {
 
 fn cmd_typst(path: PathBuf) -> Result<(), CliError> {
     let d = evaluate_document(&path)?;
-    println!("{}", typst_document("MathMark", &d.definitions, &d.tables));
+    println!(
+        "{}",
+        typst_document("MathMark", &d.definitions, &d.tables, &d.plots)
+    );
+    Ok(())
+}
+
+fn cmd_latex(path: PathBuf) -> Result<(), CliError> {
+    let d = evaluate_document(&path)?;
+    println!(
+        "{}",
+        latex_document("MathMark", &d.definitions, &d.tables, &d.plots)
+    );
     Ok(())
 }
 
@@ -200,7 +244,7 @@ fn print_table(table: &EvaluatedTable) {
         .columns
         .iter()
         .map(|c| match c.unit {
-            Some(unit) => format!("{} [{}]", c.name, unit.dim),
+            Some(unit) => format!("{} [{}]", c.name, unit),
             None => c.name.clone(),
         })
         .collect();
@@ -272,7 +316,8 @@ fn print_usage() {
     println!("  mathmark table <file.calc.md>   evaluate tables");
     println!("  mathmark plot <file.calc.md>    render plots as SVG");
     println!("  mathmark export <file.calc.md>  render a self-contained HTML document");
-    println!("  mathmark typst <file.calc.md>   emit a Typst document");
+    println!("  mathmark typst <file.calc.md>   emit a Typst document (CeTZ plots)");
+    println!("  mathmark latex <file.calc.md>   emit a LaTeX document (pgfplots figures)");
 }
 
 #[derive(Debug)]
@@ -297,7 +342,7 @@ impl fmt::Display for CliError {
             CliError::Usage => {
                 write!(
                     f,
-                    "usage: mathmark [eval|table|plot|export|typst] <file.calc.md>"
+                    "usage: mathmark [eval|table|plot|export|typst|latex] <file.calc.md>"
                 )
             }
             CliError::Io { path, source } => {

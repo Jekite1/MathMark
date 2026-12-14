@@ -21,14 +21,20 @@ An inline code span whose content is `name = expression` is a definition:
 ```
 
 - `-> unit` sets the target display unit; the result is converted on evaluation.
-- Definitions are evaluated in document order; a definition may reference any
-  earlier variable.
+- Definitions are evaluated in dependency order (a reactive DAG): a definition
+  may reference variables defined later in the document; circular dependencies
+  are reported as diagnostics.
+- Built-in constant: `pi`.
 
 ## Units
 
 Units use SI base and derived symbols (`m`, `kg`, `s`, `A`, `K`, `mol`, `cd`,
 plus `N`, `Pa`, `J`, `W`, `Hz`, `L`, and prefixed forms). Compound units use
 `*`, `/` and `^`: `m/s^2`, `m^3/s`.
+
+Affine temperatures are supported as `°C` (or `degC`) and `°F` (or `degF`):
+`20 °C -> K` gives `293.15 K`, `20 °C -> °F` gives `68 °F`, and differences
+between temperatures are returned in kelvin.
 
 ## Tables
 
@@ -62,19 +68,23 @@ computing every column formula at each step — no autofill, no manual transpose
 }
 ```
 
-- `name` (optional) before the first `,` names the table (for `@plot(table=...)`).
+- `name` (optional) before the first `,` names the table for table-backed plots.
 - `var = start..end [unit] [step step]` defines the sweep; `step` defaults to
-  `(end - start) / 10`.
+  `(end - start) / 10`. The sweep variable is automatically the first column.
 - Columns are `name = expression [-> unit]`, separated by commas or newlines.
 - Columns may be nested in `group "Label" { ... }` blocks to build a multi-level
   header — no merged cells, the hierarchy is declared and rendered automatically.
 
-## Roadmap (structured blocks)
+## Plots
 
-For constructs that outgrow plain Markdown, the format will use fenced blocks
-(still valid Markdown, ignored by other renderers):
+- Expression plot: `@plot(Q(H), H = 0..3 m)` samples the expression over the
+  range.
+- Table-backed plot: `@plot(table(q_h), x = H, y = Q)` plots two columns of a
+  named `@table` (or the shorthand `@plot(table(q_h), H, Q)`).
 
-- `@plot(Q(H), H = 0..3 m)` — one-line plot directive (implemented).
-- ```` ```calc ```` — a fenced block of definitions (implemented).
-- ```` ```plot ```` — declarative (multi-series) plot block.
-- ```` ```table ```` — multi-line generated table block.
+## Exports
+
+- `mathmark export file.calc.md` — self-contained HTML.
+- `mathmark typst file.calc.md` — Typst document with tables and CeTZ plots.
+- `mathmark latex file.calc.md` — LaTeX document with tables (`\multicolumn`
+  for groups) and `pgfplots` figures.

@@ -127,6 +127,17 @@ impl Graph {
         affected
     }
 
+    /// Direct dependencies of `id`, sorted for deterministic display.
+    pub fn dependencies_of(&self, id: &str) -> Vec<String> {
+        let mut deps: Vec<String> = self
+            .deps
+            .get(id)
+            .map(|set| set.iter().cloned().collect())
+            .unwrap_or_default();
+        deps.sort();
+        deps
+    }
+
     fn dependents_map(&self) -> HashMap<&str, Vec<&str>> {
         let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
         for (node, deps) in &self.deps {

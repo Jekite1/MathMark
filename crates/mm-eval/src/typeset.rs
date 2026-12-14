@@ -71,10 +71,19 @@ pub fn unit_html(dim: Dimension) -> String {
     }
 }
 
+/// Render a unit expression, honoring affine symbols (°C / °F).
+pub fn unit_html_expr(unit: &UnitExpr) -> String {
+    if unit.is_affine() {
+        escape_html(&unit.to_string())
+    } else {
+        unit_html(unit.dim)
+    }
+}
+
 /// Render a quantity (`12.5 m/s²`) as HTML with number and upright unit.
 pub fn quantity_html(q: &Quantity) -> String {
     let num = escape_html(&format_number(q.magnitude)).replace('-', "−");
-    let unit = unit_html(q.unit.dim);
+    let unit = unit_html_expr(&q.unit);
     if unit.is_empty() {
         format!("<span class=\"m-val\">{num}</span>")
     } else {

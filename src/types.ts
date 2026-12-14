@@ -14,6 +14,7 @@ export type BlockItem =
       value_html: string;
       formula: string | null;
       substituted: string | null;
+      deps: string[];
       start: number;
       end: number;
     }

@@ -53,6 +53,9 @@
             <span class="eq">=</span>
             <span class="math result">{@html block.value_html}</span>
           </div>
+          {#if block.deps.length > 0}
+            <div class="def-deps">uses {block.deps.join(", ")}</div>
+          {/if}
         {:else}
           <div class="def-line">
             <span class="math def-name">{block.name}</span>
@@ -127,6 +130,13 @@
   }
   .def-name {
     font-style: italic;
+  }
+  .def-deps {
+    font-size: 0.72em;
+    color: #9aa0aa;
+    font-family: ui-monospace, monospace;
+    padding-left: 0.2em;
+    margin-top: 1px;
   }
   .def-line.sub {
     opacity: 0.62;

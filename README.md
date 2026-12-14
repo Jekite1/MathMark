@@ -7,8 +7,11 @@ core.
 
 ## Status
 
-Working CLI core (no UI yet): parse `.calc.md`, evaluate unit-aware formulas,
-compute tables with `@col`/`A2` cell references, and render plots to SVG.
+Working desktop app (Tauri + Svelte) and CLI core: live editor with pills,
+typeset math preview, unit-aware formulas, generated and explicit tables,
+table-backed and expression plots, settings, and HTML / Typst / LaTeX / SVG
+export. Reactive dependency graph (DAG) evaluation with cycle diagnostics and
+affine temperature units (°C / °F).
 
 ## Build & test
 
@@ -24,6 +27,9 @@ make clippy     # cargo clippy --all-targets -- -D warnings
 make eval    # evaluate definitions   -> mathmark eval fixtures/weir.calc.md
 make table   # evaluate tables        -> mathmark table fixtures/weir.calc.md
 make plot    # render plots as SVG    -> mathmark plot fixtures/weir.calc.md
+make export  # self-contained HTML    -> mathmark export fixtures/weir.calc.md
+make typst   # Typst + CeTZ plots     -> mathmark typst fixtures/weir.calc.md
+make latex   # LaTeX + pgfplots       -> mathmark latex fixtures/weir.calc.md
 ```
 
 Example (`fixtures/weir.calc.md`):
@@ -51,12 +57,13 @@ A Cargo workspace of small, decoupled crates (Zed-style):
 - `mm-util` / `mm-text` — source spans and the text buffer.
 - `mm-units` — SI dimensions (fractional exponents), units, conversion.
 - `mm-lexer` / `mm-parser` — typed tokens ("visual pills") and the AST.
-- `mm-eval` — unit-aware expression evaluation.
-- `mm-graph` — reactive dependency graph (DAG).
+- `mm-eval` — unit-aware expression evaluation, dependency ordering, typeset HTML.
+- `mm-graph` — reactive dependency graph (topological order, dirty propagation).
 - `mm-table` — table engine with `@col` and `A2` references.
-- `mm-plot` — plot sampling and axis metadata.
-- `mm-export` — SVG emitter (Typst/LaTeX planned).
+- `mm-plot` — expression and table-backed plot sampling, axis metadata.
+- `mm-export` — SVG, HTML, Typst/CeTZ and LaTeX/pgfplots emitters.
 - `mm-cli` — command-line interface.
+- `src-tauri` + `src/` — Tauri desktop shell and Svelte editor/preview UI.
 
 ## License
 

@@ -16,7 +16,7 @@ fn weir_plot_samples_discharge_curve() {
         ev.eval_definition(def).expect("definition evaluates");
     }
     let defs: Vec<_> = doc.definitions().cloned().collect();
-    let data = sample(doc.plots().next().expect("plot"), &defs, &ev).expect("plot samples");
+    let data = sample(doc.plots().next().expect("plot"), &defs, &ev, &[]).expect("plot samples");
 
     let n = data.series.points.len();
     assert!(n > 2);

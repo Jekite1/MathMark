@@ -19,10 +19,11 @@ fn generated_table_sweeps_discharge_and_velocity() {
         evaluate_generated(doc.generated_tables().next().expect("generated table"), &ev)
             .expect("generated table evaluates");
 
-    assert_eq!(result.columns.len(), 2);
+    assert_eq!(result.columns.len(), 3); // H (sweep), Q, v
+    assert_eq!(result.columns[0].name, "H");
     assert_eq!(result.rows.len(), 7); // H = 0, 0.5, ..., 3
-                                      // Q(3) ≈ 79.26 m^3/s.
-    let q = result.rows[6][0].expect("Q computed");
+                                      // Q(3) ≈ 79.26 m^3/s (column 1 after H).
+    let q = result.rows[6][1].expect("Q computed");
     let expected = 0.385 * 12.5 * (2.0 * 9.81f64).sqrt() * 3.0f64.powf(1.5);
     assert!(
         (q.magnitude - expected).abs() < 1e-3,

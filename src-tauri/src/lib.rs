@@ -7,8 +7,8 @@ use tauri::Emitter;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use mm_ast::{Block, Definition, Expr};
-use mm_eval::Evaluator;
 use mm_eval::typeset::quantity_html;
+use mm_eval::{Evaluator, definition_dependencies, definition_graph};
 use mm_export::svg;
 use mm_parser::{PillKind, parse_document, pills};
 use mm_plot::sample;
@@ -39,6 +39,7 @@ enum BlockItem {
         value_html: String,
         formula: Option<String>,
         substituted: Option<String>,
+        deps: Vec<String>,
         start: usize,
         end: usize,
     },
@@ -109,11 +110,23 @@ fn compute(source: String) -> Projection {
         }
     };
 
-    // Evaluate definitions in source order.
+    // Evaluate definitions in dependency order (reactive DAG).
     let defs: Vec<Definition> = doc.definitions().cloned().collect();
     let mut ev = Evaluator::new();
     let mut values: HashMap<String, Quantity> = HashMap::new();
-    for def in &defs {
+    let order = match definition_graph(&defs) {
+        Ok((_, order)) => order,
+        Err(e) => {
+            diagnostics.push(DiagnosticItem {
+                message: e.to_string(),
+                start: 0,
+                end: 0,
+            });
+            (0..defs.len()).collect()
+        }
+    };
+    for idx in order {
+        let def = &defs[idx];
         match ev.eval_definition(def) {
             Ok(value) => {
                 values.insert(def.name.clone(), value);
@@ -126,9 +139,29 @@ fn compute(source: String) -> Projection {
         }
     }
 
+    // Pre-evaluate tables so table-backed plots can be defined in any order.
+    let mut all_tables: Vec<EvaluatedTable> = Vec::new();
+    let mut table_results: Vec<Option<Result<EvaluatedTable, String>>> =
+        vec![None; doc.blocks.len()];
+    for (i, block) in doc.blocks.iter().enumerate() {
+        let result = match block {
+            Block::Table(t) => Some(evaluate(t, &ev).map_err(|e| format!("table: {e}"))),
+            Block::GeneratedTable(t) => {
+                Some(evaluate_generated(t, &ev).map_err(|e| format!("table: {e}")))
+            }
+            _ => None,
+        };
+        if let Some(result) = result {
+            if let Ok(et) = &result {
+                all_tables.push(et.clone());
+            }
+            table_results[i] = Some(result);
+        }
+    }
+
     // Build ordered blocks for the sheet view.
     let mut blocks = Vec::new();
-    for block in &doc.blocks {
+    for (block_index, block) in doc.blocks.iter().enumerate() {
         match block {
             Block::Heading { level, text } => blocks.push(BlockItem::Heading {
                 level: *level,
@@ -144,38 +177,37 @@ fn compute(source: String) -> Projection {
                             Some(ev.render_html(&def.value, true)),
                         ),
                     };
+                    let deps: Vec<String> = definition_dependencies(def)
+                        .into_iter()
+                        .filter(|d| values.contains_key(d))
+                        .collect();
                     blocks.push(BlockItem::Definition {
                         name: def.name.clone(),
                         value: q.to_string(),
                         value_html: quantity_html(q),
                         formula,
                         substituted,
+                        deps,
                         start: char_offset(&source, def.span.start as usize),
                         end: char_offset(&source, def.span.end as usize),
                     });
                 }
             }
-            Block::Table(t) => match evaluate(t, &ev) {
-                Ok(et) => blocks.push(BlockItem::Table {
-                    table: TableItem::from_evaluated(&et, &source),
-                }),
-                Err(e) => diagnostics.push(DiagnosticItem {
-                    message: format!("table: {e}"),
-                    start: 0,
-                    end: 0,
-                }),
-            },
-            Block::GeneratedTable(t) => match evaluate_generated(t, &ev) {
-                Ok(et) => blocks.push(BlockItem::Table {
-                    table: TableItem::from_evaluated(&et, &source),
-                }),
-                Err(e) => diagnostics.push(DiagnosticItem {
-                    message: format!("table: {e}"),
-                    start: 0,
-                    end: 0,
-                }),
-            },
-            Block::Plot(spec) => match sample(spec, &defs, &ev) {
+            Block::Table(_) | Block::GeneratedTable(_) => {
+                if let Some(Some(result)) = table_results.get(block_index) {
+                    match result {
+                        Ok(et) => blocks.push(BlockItem::Table {
+                            table: TableItem::from_evaluated(et, &source),
+                        }),
+                        Err(message) => diagnostics.push(DiagnosticItem {
+                            message: message.clone(),
+                            start: 0,
+                            end: 0,
+                        }),
+                    }
+                }
+            }
+            Block::Plot(spec) => match sample(spec, &defs, &ev, &all_tables) {
                 Ok(data) => blocks.push(BlockItem::Plot {
                     svg: svg(&data, 640.0, 420.0),
                 }),
@@ -203,7 +235,7 @@ impl TableItem {
                 .iter()
                 .map(|c| ColumnItem {
                     name: c.name.clone(),
-                    unit: c.unit.map(|u| u.dim.to_string()),
+                    unit: c.unit.map(|u| u.to_string()),
                 })
                 .collect(),
             header_levels: t
