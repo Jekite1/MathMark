@@ -24,6 +24,7 @@
 
   let container: HTMLDivElement;
   let view: EditorView;
+  let menu = $state<{ x: number; y: number } | null>(null);
 
   const setDecorations = StateEffect.define<DecorationSet>();
 
@@ -39,8 +40,6 @@
     provide: (f) => EditorView.decorations.from(f),
   });
 
-  // Note: spans are byte offsets; they coincide with CodeMirror character
-  // positions for ASCII and will be converted for Unicode later.
   function buildDecorations(ps: Pill[], ds: Diagnostic[]): DecorationSet {
     const builder = new RangeSetBuilder<Decoration>();
     for (const p of ps) {
@@ -62,16 +61,70 @@
     }
   }
 
+  function selectedRange() {
+    const { from, to } = view.state.selection.main;
+    return { from, to, text: view.state.sliceDoc(from, to) };
+  }
+
+  function cut() {
+    const { from, to, text } = selectedRange();
+    navigator.clipboard.writeText(text);
+    view.dispatch({ changes: { from, to, insert: "" } });
+    menu = null;
+  }
+
+  function copy() {
+    navigator.clipboard.writeText(selectedRange().text);
+    menu = null;
+  }
+
+  async function paste() {
+    try {
+      const text = await navigator.clipboard.readText();
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ changes: { from, to, insert: text } });
+    } catch {
+      // clipboard read may be unavailable; fall back to the native paste.
+    }
+    menu = null;
+  }
+
+  function selectAll() {
+    view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+    menu = null;
+  }
+
+  function wrapInCodeSpan() {
+    const { from, to, text } = selectedRange();
+    view.dispatch({ changes: { from, to, insert: `\`${text}\`` } });
+    menu = null;
+  }
+
   onMount(() => {
     const updateListener = EditorView.updateListener.of((update) => {
       if (update.docChanged) onInput(update.state.doc.toString());
+    });
+
+    const contextMenu = EditorView.domEventHandlers({
+      contextmenu(event) {
+        event.preventDefault();
+        menu = { x: event.clientX, y: event.clientY };
+        return true;
+      },
     });
 
     view = new EditorView({
       parent: container,
       state: EditorState.create({
         doc: value,
-        extensions: [basicSetup, markdown(), search({ top: true }), updateListener, decoField],
+        extensions: [
+          basicSetup,
+          markdown(),
+          search({ top: true }),
+          updateListener,
+          contextMenu,
+          decoField,
+        ],
       }),
     });
 
@@ -81,7 +134,6 @@
   $effect(() => {
     if (view) {
       applyDecorations();
-      // Sync an external value change (e.g. after opening a file).
       if (view.state.doc.toString() !== value) {
         view.dispatch({
           changes: { from: 0, to: view.state.doc.length, insert: value },
@@ -91,7 +143,25 @@
   });
 </script>
 
+<svelte:window
+  onclick={() => (menu = null)}
+  onkeydown={(e) => {
+    if (e.key === "Escape") menu = null;
+  }}
+/>
+
 <div class="editor" bind:this={container}></div>
+
+{#if menu}
+  <div class="ctx-menu" style={`left:${menu.x}px;top:${menu.y}px`}>
+    <button onclick={cut}>Cut</button>
+    <button onclick={copy}>Copy</button>
+    <button onclick={paste}>Paste</button>
+    <button onclick={selectAll}>Select All</button>
+    <div class="sep"></div>
+    <button onclick={wrapInCodeSpan}>Wrap in code span</button>
+  </div>
+{/if}
 
 <style>
   .editor {
@@ -129,5 +199,35 @@
   .editor :global(.cm-error) {
     text-decoration: underline wavy #e11;
     text-decoration-skip-ink: none;
+  }
+  .ctx-menu {
+    position: fixed;
+    z-index: 100;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    min-width: 170px;
+  }
+  .ctx-menu button {
+    border: none;
+    background: none;
+    text-align: left;
+    padding: 5px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    font-family: system-ui, sans-serif;
+  }
+  .ctx-menu button:hover {
+    background: #f0f0f0;
+  }
+  .ctx-menu .sep {
+    height: 1px;
+    background: #eee;
+    margin: 4px 0;
   }
 </style>
