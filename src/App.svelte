@@ -115,7 +115,12 @@
   <div class="panes">
     {#if mode !== "sheet"}
       <div class="pane">
-        <Editor value={source} pills={projection.pills} {onInput} />
+        <Editor
+          value={source}
+          pills={projection.pills}
+          diagnostics={projection.diagnostics}
+          {onInput}
+        />
       </div>
     {/if}
     {#if mode !== "source"}

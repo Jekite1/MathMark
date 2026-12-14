@@ -2,8 +2,14 @@ export interface Projection {
   definitions: { name: string; value: string }[];
   tables: TableItem[];
   plots: string[];
-  diagnostics: { message: string; start: number; end: number }[];
+  diagnostics: Diagnostic[];
   pills: Pill[];
+}
+
+export interface Diagnostic {
+  message: string;
+  start: number;
+  end: number;
 }
 
 export interface TableItem {
