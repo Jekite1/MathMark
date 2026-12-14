@@ -66,6 +66,49 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// Render an evaluated table as a flat Typst table.
+pub fn typst_table(table: &EvaluatedTable) -> String {
+    let ncols = table.columns.len();
+    let mut cells = Vec::new();
+    for c in &table.columns {
+        let unit = c.unit.map(|u| format!(" [{}]", u.dim)).unwrap_or_default();
+        cells.push(format!("[*{}{}*]", c.name, unit));
+    }
+    for row in &table.rows {
+        for cell in row {
+            match cell {
+                Some(q) => cells.push(format!("[{}]", q)),
+                None => cells.push("[]".to_string()),
+            }
+        }
+    }
+    format!(
+        "#table(\n  columns: {ncols},\n  {},\n)\n",
+        cells.join(",\n  ")
+    )
+}
+
+/// Assemble a Typst document from definitions and tables.
+pub fn typst_document(
+    title: &str,
+    definitions: &[(String, String)],
+    tables: &[EvaluatedTable],
+) -> String {
+    let mut out = format!("= {title}\n\n");
+    if !definitions.is_empty() {
+        out.push_str("== Definitions\n\n");
+        for (name, value) in definitions {
+            out.push_str(&format!("- *{name}* = {value}\n"));
+        }
+        out.push('\n');
+    }
+    for t in tables {
+        out.push_str(&typst_table(t));
+        out.push('\n');
+    }
+    out
+}
+
 /// Render a plot as a standalone SVG document.
 pub fn svg(plot: &PlotData, width: f64, height: f64) -> String {
     let pad_left = 64.0;
