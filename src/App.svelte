@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { open, save } from "@tauri-apps/plugin-dialog";
   import Editor from "./Editor.svelte";
   import Preview from "./Preview.svelte";
   import type { Projection } from "./types";
@@ -26,6 +27,8 @@
 
 @plot(Q(H), H = 0..3 m)`;
 
+  let currentPath: string | null = null;
+
   let projection: Projection = {
     definitions: [],
     tables: [],
@@ -46,13 +49,49 @@
     timer = setTimeout(compute, 200);
   }
 
+  async function openFile() {
+    const path = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "MathMark", extensions: ["calc.md", "md"] }],
+    });
+    if (typeof path === "string") {
+      try {
+        source = await invoke<string>("load_file", { path });
+        currentPath = path;
+        await compute();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+
+  async function saveFile() {
+    let path = currentPath;
+    if (!path) {
+      const picked = await save({
+        filters: [{ name: "MathMark", extensions: ["calc.md"] }],
+      });
+      if (typeof picked !== "string") return;
+      path = picked;
+    }
+    try {
+      await invoke("store_file", { path, content: source });
+      currentPath = path;
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   compute();
 </script>
 
 <div class="app">
   <header class="bar">
     <span class="brand">MathMark</span>
-    <span class="hint">Split view — edit on the left, live results on the right</span>
+    <button onclick={openFile}>Open</button>
+    <button onclick={saveFile}>Save</button>
+    <span class="path">{currentPath ?? "untitled.calc.md"}</span>
   </header>
   <div class="panes">
     <div class="pane">
@@ -77,18 +116,31 @@
   }
   .bar {
     display: flex;
-    align-items: baseline;
-    gap: 1rem;
+    align-items: center;
+    gap: 0.75rem;
     padding: 0.5rem 1rem;
     border-bottom: 1px solid #ddd;
     background: #fafafa;
   }
   .brand {
     font-weight: 600;
+    margin-right: 0.5rem;
   }
-  .hint {
+  .path {
+    margin-left: auto;
     color: #888;
     font-size: 13px;
+    font-family: ui-monospace, monospace;
+  }
+  button {
+    padding: 3px 12px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: #fff;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #f0f0f0;
   }
   .panes {
     flex: 1;

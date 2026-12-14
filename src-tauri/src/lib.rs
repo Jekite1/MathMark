@@ -194,11 +194,24 @@ impl From<Pill> for PillItem {
     }
 }
 
+/// Read a document from disk.
+#[tauri::command]
+fn load_file(path: String) -> Result<String, String> {
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+/// Write a document to disk.
+#[tauri::command]
+fn store_file(path: String, content: String) -> Result<(), String> {
+    std::fs::write(&path, content).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![compute])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![compute, load_file, store_file])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

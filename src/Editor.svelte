@@ -65,6 +65,12 @@
   $effect(() => {
     if (view) {
       view.dispatch({ effects: setPills.of(buildPills(pills)) });
+      // Sync an external value change (e.g. after opening a file).
+      if (view.state.doc.toString() !== value) {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: value },
+        });
+      }
     }
   });
 </script>
