@@ -56,7 +56,7 @@
   </header>
   <div class="panes">
     <div class="pane">
-      <Editor value={source} {onInput} />
+      <Editor value={source} pills={projection.pills} {onInput} />
     </div>
     <div class="pane right">
       <Preview {projection} />
