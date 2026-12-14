@@ -5,6 +5,15 @@
   import Preview from "./Preview.svelte";
   import type { Projection } from "./types";
 
+  type Mode = "source" | "split" | "sheet";
+  const MODES: { id: Mode; label: string }[] = [
+    { id: "source", label: "Source" },
+    { id: "split", label: "Split" },
+    { id: "sheet", label: "Sheet" },
+  ];
+
+  let mode: Mode = "split";
+
   let source = `# Weir discharge
 
 \`b = 12.5 m\`
@@ -91,15 +100,29 @@
     <span class="brand">MathMark</span>
     <button onclick={openFile}>Open</button>
     <button onclick={saveFile}>Save</button>
+    <div class="modes">
+      {#each MODES as m}
+        <button
+          class:active={mode === m.id}
+          onclick={() => (mode = m.id)}
+        >
+          {m.label}
+        </button>
+      {/each}
+    </div>
     <span class="path">{currentPath ?? "untitled.calc.md"}</span>
   </header>
   <div class="panes">
-    <div class="pane">
-      <Editor value={source} pills={projection.pills} {onInput} />
-    </div>
-    <div class="pane right">
-      <Preview {projection} />
-    </div>
+    {#if mode !== "sheet"}
+      <div class="pane">
+        <Editor value={source} pills={projection.pills} {onInput} />
+      </div>
+    {/if}
+    {#if mode !== "source"}
+      <div class="pane right">
+        <Preview {projection} />
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -126,6 +149,25 @@
     font-weight: 600;
     margin-right: 0.5rem;
   }
+  .modes {
+    display: flex;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .modes button {
+    border: none;
+    border-radius: 0;
+    background: #fff;
+    padding: 4px 14px;
+  }
+  .modes button + button {
+    border-left: 1px solid #ccc;
+  }
+  .modes button.active {
+    background: #2563eb;
+    color: #fff;
+  }
   .path {
     margin-left: auto;
     color: #888;
@@ -141,6 +183,12 @@
   }
   button:hover {
     background: #f0f0f0;
+  }
+  .modes button:hover {
+    background: #eee;
+  }
+  .modes button.active:hover {
+    background: #2563eb;
   }
   .panes {
     flex: 1;
