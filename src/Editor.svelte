@@ -10,17 +10,51 @@
   import { basicSetup } from "codemirror";
   import { markdown } from "@codemirror/lang-markdown";
   import { search } from "@codemirror/search";
+  import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
   import type { Pill, Diagnostic } from "./types";
 
   interface Props {
     value?: string;
     pills?: Pill[];
     diagnostics?: Diagnostic[];
+    variables?: string[];
     onInput?: (v: string) => void;
   }
 
-  let { value = "", pills = [], diagnostics = [], onInput = () => {} }: Props =
-    $props();
+  let {
+    value = "",
+    pills = [],
+    diagnostics = [],
+    variables = [],
+    onInput = () => {},
+  }: Props = $props();
+
+  const FUNCTIONS = ["sqrt", "sin", "cos", "tan", "exp", "ln", "log", "abs"];
+  const UNITS = [
+    "m", "kg", "s", "A", "K", "mol", "cd", "g", "t", "km", "cm", "mm", "min",
+    "h", "L", "N", "Pa", "kPa", "J", "W", "Hz",
+  ];
+  const COMMANDS = ["@plot", "@table", "@calc"];
+
+  // Mutable holder the completion source reads at call time.
+  const completionData = { variables: [] as string[] };
+
+  function mathmarkCompletions(context: CompletionContext) {
+    const word = context.matchBefore(/[\w@]*/);
+    if (!word || (word.from === word.to && !context.explicit)) return null;
+    const from = word.from;
+    const options = [
+      ...FUNCTIONS.map((f) => ({ label: f, type: "function" as const, apply: `${f}()` })),
+      ...UNITS.map((u) => ({ label: u, type: "keyword" as const, apply: u })),
+      ...COMMANDS.map((c) => ({ label: c, type: "keyword" as const, apply: c })),
+      ...completionData.variables.map((v) => ({
+        label: v,
+        type: "variable" as const,
+        apply: v,
+      })),
+    ];
+    return { from, options, validFor: /^[\w@]*$/ };
+  }
 
   let container: HTMLDivElement;
   let view: EditorView;
@@ -121,6 +155,7 @@
           basicSetup,
           markdown(),
           search({ top: true }),
+          autocompletion({ override: [mathmarkCompletions] }),
           updateListener,
           contextMenu,
           decoField,
@@ -129,6 +164,10 @@
     });
 
     applyDecorations();
+  });
+
+  $effect(() => {
+    completionData.variables = variables;
   });
 
   $effect(() => {

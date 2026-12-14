@@ -131,6 +131,9 @@
           value={source}
           pills={projection.pills}
           diagnostics={projection.diagnostics}
+          variables={projection.blocks
+            .filter((b) => b.type === "definition")
+            .map((b) => b.name)}
           {onInput}
         />
       </div>
