@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 use tauri::Emitter;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use mm_ast::{Block, Definition, Expr};
 use mm_eval::typeset::{quantity_latex, unit_latex_expr};
@@ -349,23 +349,63 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            let is_macos = cfg!(target_os = "macos");
             let open = MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
             let save = MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?;
             let settings =
                 MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
-            let file = Submenu::with_items(
-                app,
-                "File",
-                true,
-                &[
-                    &open,
-                    &save,
-                    &PredefinedMenuItem::separator(app)?,
-                    &settings,
-                    &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::quit(app, None)?,
-                ],
-            )?;
+
+            // macOS keeps Open/Save in File and About/Settings/Quit in the app menu.
+            let file = if is_macos {
+                Submenu::with_items(
+                    app,
+                    "File",
+                    true,
+                    &[
+                        &open,
+                        &save,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::close_window(app, None)?,
+                    ],
+                )?
+            } else {
+                Submenu::with_items(
+                    app,
+                    "File",
+                    true,
+                    &[
+                        &open,
+                        &save,
+                        &PredefinedMenuItem::separator(app)?,
+                        &settings,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::quit(app, None)?,
+                    ],
+                )?
+            };
+
+            let app_menu = if is_macos {
+                Some(Submenu::with_items(
+                    app,
+                    "MathMark",
+                    true,
+                    &[
+                        &PredefinedMenuItem::about(app, None, None)?,
+                        &PredefinedMenuItem::separator(app)?,
+                        &settings,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::services(app, None)?,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::hide(app, None)?,
+                        &PredefinedMenuItem::hide_others(app, None)?,
+                        &PredefinedMenuItem::show_all(app, None)?,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::quit(app, None)?,
+                    ],
+                )?)
+            } else {
+                None
+            };
             let edit = Submenu::with_items(
                 app,
                 "Edit",
@@ -448,7 +488,15 @@ pub fn run() {
                     &PredefinedMenuItem::fullscreen(app, None)?,
                 ],
             )?;
-            let menu = Menu::with_items(app, &[&file, &edit, &view, &window])?;
+            let mut menu_items: Vec<&dyn IsMenuItem<tauri::Wry>> = Vec::new();
+            if let Some(app_menu) = &app_menu {
+                menu_items.push(app_menu);
+            }
+            menu_items.push(&file);
+            menu_items.push(&edit);
+            menu_items.push(&view);
+            menu_items.push(&window);
+            let menu = Menu::with_items(app, &menu_items)?;
             app.set_menu(menu)?;
             Ok(())
         })

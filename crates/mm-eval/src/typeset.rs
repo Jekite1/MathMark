@@ -106,7 +106,7 @@ pub fn render_latex(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: b
         Expr::Var(name) => {
             if substitute {
                 if let Some(q) = vars.get(name) {
-                    return format_number(q.magnitude);
+                    return quantity_latex(q);
                 }
             }
             if name == "pi" && !substitute {
@@ -118,7 +118,7 @@ pub fn render_latex(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: b
             let name = reference.to_string();
             if substitute {
                 if let Some(q) = vars.get(&name) {
-                    return format_number(q.magnitude);
+                    return quantity_latex(q);
                 }
             }
             format!("\\text{{{}}}", escape_text(&name))

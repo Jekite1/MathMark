@@ -413,17 +413,17 @@
   .editor :global(.cm-content) {
     padding: 4px 0;
   }
-  /* Logical token styling: semantic tokens become chips (Numbers-like),
-     operators/punctuation stay plain so equation structure is readable. */
+  /* Logical token styling (Numbers-like): structured tokens become quiet
+     chips; numbers, operators and punctuation stay plain so the structure of
+     an equation is immediately readable. */
   .editor :global(.pill-variable),
   .editor :global(.pill-function),
   .editor :global(.pill-unit),
   .editor :global(.pill-cellref),
   .editor :global(.pill-string) {
-    border-radius: 6px;
-    padding: 1px 7px;
-    margin: 0 2px;
-    font-weight: 600;
+    border-radius: 4px;
+    padding: 0.5px 6px;
+    margin: 0 1px;
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
     transition:
@@ -431,76 +431,64 @@
       border-color 0.12s;
   }
   .editor :global(.pill-number) {
-    color: #1d4ed8;
+    color: #0f172a;
     font-weight: 600;
-    padding: 0 2px;
   }
   .editor :global(.pill-operator) {
-    color: #475569;
-    font-weight: 700;
-    padding: 0 2px;
+    color: #94a3b8;
+    font-weight: 500;
   }
   .editor :global(.pill-punct) {
-    color: #7b8794;
-    font-weight: 600;
+    color: #cbd5e1;
   }
   .editor :global(.pill-variable) {
-    background: #ede9fe;
-    color: #5b21b6;
-    border: 1px solid #d4c9fb;
-    box-shadow: 0 1px 2px rgba(124, 58, 237, 0.12);
+    background: #f4f6fb;
+    color: #1e293b;
+    border: 1px solid #d8deea;
   }
   .editor :global(.pill-function) {
-    background: #fce7f3;
-    color: #9d174d;
-    border: 1px solid #f7c1de;
-    box-shadow: 0 1px 2px rgba(219, 39, 119, 0.12);
+    background: #eef4ff;
+    color: #1d4ed8;
+    border: 1px solid #c7dbff;
+    font-weight: 600;
   }
   .editor :global(.pill-unit) {
-    background: #ddf5e9;
-    color: #065f46;
-    border: 1px solid #a7ebcc;
-    box-shadow: 0 1px 2px rgba(5, 150, 105, 0.12);
+    background: #eefaf2;
+    color: #047857;
+    border: 1px solid #c9ecd6;
+    font-weight: 600;
   }
   .editor :global(.pill-cellref) {
-    background: #ffedd5;
-    color: #9a3412;
-    border: 1px solid #fcc78e;
-    box-shadow: 0 1px 2px rgba(234, 88, 12, 0.12);
+    background: #fff6ec;
+    color: #b45309;
+    border: 1px solid #f7d9b5;
+    font-weight: 600;
   }
   .editor :global(.pill-string) {
-    background: #fef3c7;
-    color: #92400e;
-    border: 1px solid #f9d878;
-    box-shadow: 0 1px 2px rgba(217, 119, 6, 0.12);
+    background: #fffbea;
+    color: #a16207;
+    border: 1px solid #f5e7b8;
   }
-  /* Soft pill style: quieter pastel chips, no shadows */
+  /* Soft pill style: no borders, lighter fills */
   :global(.pill-soft .cm-editor .pill-variable),
   :global(.pill-soft .cm-editor .pill-function),
   :global(.pill-soft .cm-editor .pill-unit),
   :global(.pill-soft .cm-editor .pill-cellref),
   :global(.pill-soft .cm-editor .pill-string) {
-    box-shadow: none;
     border-color: transparent;
     font-weight: 500;
   }
-  :global(.pill-soft .cm-editor .pill-variable) {
-    background: #f1eefc;
-  }
   :global(.pill-soft .cm-editor .pill-function) {
-    background: #fdeef6;
+    background: #f2f6ff;
   }
   :global(.pill-soft .cm-editor .pill-unit) {
-    background: #e8f8f0;
+    background: #f0faf4;
   }
   :global(.pill-soft .cm-editor .pill-cellref) {
-    background: #fff3e6;
+    background: #fff8f0;
   }
   :global(.pill-soft .cm-editor .pill-string) {
-    background: #fef7e3;
-  }
-  :global(.pill-soft .cm-editor .pill-number) {
-    color: #2563eb;
+    background: #fffcf0;
   }
   /* Outline pill style: transparent chips with colored outlines */
   :global(.pill-outline .cm-editor .pill-variable),
@@ -509,41 +497,40 @@
   :global(.pill-outline .cm-editor .pill-cellref),
   :global(.pill-outline .cm-editor .pill-string) {
     background: transparent;
-    box-shadow: none;
   }
   :global(.theme-dark .pill-number) {
-    color: #7dd3fc;
+    color: #e6e9ef;
   }
   :global(.theme-dark .pill-operator) {
-    color: #cbd5e1;
+    color: #8b95a5;
   }
   :global(.theme-dark .pill-punct) {
-    color: #94a3b8;
+    color: #5a6472;
   }
   :global(.theme-dark .pill-variable) {
-    background: #2e2a4a;
-    color: #d8ccff;
-    border-color: #4c4380;
+    background: #2a2f3a;
+    color: #dde3ee;
+    border-color: #3a4250;
   }
   :global(.theme-dark .pill-function) {
-    background: #45233a;
-    color: #ffd0e8;
-    border-color: #7a3b62;
+    background: #1e2c47;
+    color: #9dc0ff;
+    border-color: #2f4468;
   }
   :global(.theme-dark .pill-unit) {
-    background: #173a2c;
-    color: #a7f3d0;
-    border-color: #2d6b50;
+    background: #143124;
+    color: #7cd4a8;
+    border-color: #27573c;
   }
   :global(.theme-dark .pill-cellref) {
-    background: #452c15;
-    color: #fed7aa;
-    border-color: #7c4a1e;
+    background: #332514;
+    color: #f3c58f;
+    border-color: #5b4226;
   }
   :global(.theme-dark .pill-string) {
-    background: #40341a;
-    color: #fde68a;
-    border-color: #786127;
+    background: #322d18;
+    color: #e8d48a;
+    border-color: #57492a;
   }
   .editor :global(.cm-error) {
     text-decoration: underline wavy #e11;

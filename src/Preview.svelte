@@ -8,7 +8,7 @@
     showSubstituted = true,
     onEditDefinition = () => {},
     onEditCell = () => {},
-    onEditText = () => {},
+    onReplaceText = () => {},
   }: {
     projection: Projection;
     showSubstituted?: boolean;
@@ -21,8 +21,33 @@
       x: number,
       y: number,
     ) => void;
-    onEditText?: (start: number, end: number, label: string, x: number, y: number) => void;
+    onReplaceText?: (start: number, end: number, text: string) => void;
   } = $props();
+
+  // In-place (Word-like) editing of headings and paragraphs.
+  let inline = $state<{ start: number; end: number; text: string } | null>(null);
+
+  function startInline(start: number, end: number, text: string) {
+    inline = { start, end, text };
+  }
+
+  function commitInline() {
+    if (inline) {
+      onReplaceText(inline.start, inline.end, inline.text);
+      inline = null;
+    }
+  }
+
+  function cancelInline() {
+    inline = null;
+  }
+
+  function focusInline(node: HTMLTextAreaElement) {
+    queueMicrotask(() => {
+      node.focus();
+      node.setSelectionRange(node.value.length, node.value.length);
+    });
+  }
 </script>
 
 <div class="preview">
@@ -36,15 +61,30 @@
 
   {#each projection.blocks as block}
     {#if block.type === "heading"}
-      {@const editable = block.end > block.start}
-      {#if editable}
+      {#if inline && inline.start === block.start && block.end > block.start}
+        <textarea
+          class="inline-text heading h{block.level}"
+          bind:value={inline.text}
+          rows={1}
+          use:focusInline
+          onkeydown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              commitInline();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              cancelInline();
+            }
+          }}
+          onblur={commitInline}
+        ></textarea>
+      {:else if block.end > block.start}
         <button
           type="button"
           class="text-block heading h{block.level}"
           data-edit-trigger
           title="Click to edit"
-          onclick={(e) =>
-            onEditText(block.start, block.end, "Heading", e.clientX, e.clientY)}
+          onclick={() => startInline(block.start, block.end, block.text)}
         >
           {block.text}
         </button>
@@ -52,15 +92,30 @@
         <svelte:element this={`h${block.level}`}>{block.text}</svelte:element>
       {/if}
     {:else if block.type === "paragraph"}
-      {@const editable = block.end > block.start}
-      {#if editable}
+      {#if inline && inline.start === block.start && block.end > block.start}
+        <textarea
+          class="inline-text para"
+          bind:value={inline.text}
+          rows={2}
+          use:focusInline
+          onkeydown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              commitInline();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              cancelInline();
+            }
+          }}
+          onblur={commitInline}
+        ></textarea>
+      {:else if block.end > block.start}
         <button
           type="button"
           class="text-block para"
           data-edit-trigger
           title="Click to edit"
-          onclick={(e) =>
-            onEditText(block.start, block.end, "Paragraph", e.clientX, e.clientY)}
+          onclick={() => startInline(block.start, block.end, block.text)}
         >
           {block.text}
         </button>
@@ -171,6 +226,36 @@
   }
   .text-block.para {
     color: var(--muted, #444);
+  }
+  .inline-text {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    font: inherit;
+    font-family: inherit;
+    color: var(--text, #1a1a1a);
+    background: var(--input-bg, #fff);
+    border: 1px solid #6b9cf5;
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin: 0.25rem 0;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    resize: none;
+    overflow: hidden;
+  }
+  .inline-text.heading {
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .inline-text.heading.h1 {
+    font-size: 1.55em;
+  }
+  .inline-text.heading.h2 {
+    font-size: 1.2em;
+  }
+  .inline-text.heading.h3 {
+    font-size: 1.05em;
   }
   .def {
     font-family: inherit;

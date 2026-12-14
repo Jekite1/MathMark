@@ -192,8 +192,9 @@
     openEditor(formula ? "formula" : "literal", start, end, label, x, y);
   }
 
-  function onEditText(start: number, end: number, label: string, x: number, y: number) {
-    openEditor("text", start, end, label, x, y);
+  function onReplaceText(start: number, end: number, text: string) {
+    source = source.slice(0, start) + text + source.slice(end);
+    compute();
   }
 
   function focusOnMount(node: HTMLTextAreaElement) {
@@ -250,29 +251,51 @@
   interface FindMatch {
     start: number;
     end: number;
-    line: number;
   }
+
+  interface FindEntry {
+    start: number;
+    end: number;
+    text: string;
+    exact: boolean;
+  }
+
+  // Search source lines (exact substring jumps) plus computed definition
+  // values (jump to the whole definition).
+  const searchEntries = $derived.by<FindEntry[]>(() => {
+    const out: FindEntry[] = [];
+    let off = 0;
+    for (const line of source.split("\n")) {
+      out.push({ start: off, end: off + line.length, text: line, exact: true });
+      off += line.length + 1;
+    }
+    for (const b of projection.blocks) {
+      if (b.type === "definition" && b.start < b.end) {
+        out.push({ start: b.start, end: b.end, text: b.value, exact: false });
+      }
+    }
+    return out;
+  });
 
   const findMatches = $derived.by<FindMatch[]>(() => {
     const q = findQuery.trim();
     if (!q) return [];
-    const hay = source.toLowerCase();
     const needle = q.toLowerCase();
-    const out: FindMatch[] = [];
-    let pos = 0;
-    let line = 1;
-    let countedTo = 0;
-    while (out.length < 500) {
-      const i = hay.indexOf(needle, pos);
-      if (i < 0) break;
-      for (let k = countedTo; k < i; k++) {
-        if (source.charCodeAt(k) === 10) line++;
+    const seen = new Map<number, FindMatch>();
+    for (const e of searchEntries) {
+      const text = e.text.toLowerCase();
+      let idx = 0;
+      while (seen.size < 500) {
+        const i = text.indexOf(needle, idx);
+        if (i < 0) break;
+        const match: FindMatch = e.exact
+          ? { start: e.start + i, end: e.start + i + needle.length }
+          : { start: e.start, end: e.end };
+        if (!seen.has(match.start)) seen.set(match.start, match);
+        idx = i + Math.max(1, needle.length);
       }
-      countedTo = i;
-      out.push({ start: i, end: i + needle.length, line });
-      pos = i + Math.max(1, needle.length);
     }
-    return out;
+    return [...seen.values()].sort((a, b) => a.start - b.start);
   });
 
   async function openFind() {
@@ -381,6 +404,7 @@
         </button>
       {/each}
     </div>
+    <span class="vsep"></span>
     <div class="snippets-wrap" role="presentation" onclick={(e) => e.stopPropagation()}>
       <button
         class="snippets-btn"
@@ -399,6 +423,7 @@
     <button class="tool-btn" title="Find in document (⌘F)" onclick={openFind}>
       ⌕ Find
     </button>
+    <span class="vsep"></span>
     <div class="font-controls" title="Output font and size">
       <select class="font-select" aria-label="Output font" bind:value={settings.outputFont}>
         {#each FONT_OPTIONS as font}
@@ -466,7 +491,7 @@
           showSubstituted={settings.showSubstituted}
           {onEditDefinition}
           {onEditCell}
-          {onEditText}
+          {onReplaceText}
         />
       </div>
     {/if}
@@ -615,6 +640,12 @@
     font-weight: 700;
     margin-right: 0.25rem;
     letter-spacing: -0.01em;
+  }
+  .vsep {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    flex: none;
   }
   .modes {
     display: flex;
