@@ -41,7 +41,27 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         let content = line.trim_end_matches(['\r', '\n']);
         let trimmed = content.trim_start();
 
-        if trimmed.starts_with("```") {
+        if let Some(info) = trimmed.strip_prefix("```").map(str::trim) {
+            if info == "calc" {
+                // A fenced block of definitions: collect lines until the closing fence.
+                let mut j = i + 1;
+                let mut line_off = offset + line_len;
+                while j < lines.len() && !lines[j].trim_start().starts_with("```") {
+                    let l = lines[j].trim_end_matches(['\r', '\n']);
+                    if let Some(def) = parse_definition_text(&registry, l.trim(), line_off)? {
+                        doc.definitions.push(def);
+                    }
+                    line_off += lines[j].len();
+                    j += 1;
+                }
+                offset = if j < lines.len() {
+                    line_off + lines[j].len()
+                } else {
+                    line_off
+                };
+                i = if j < lines.len() { j + 1 } else { j };
+                continue;
+            }
             in_fence = !in_fence;
             offset += line_len;
             i += 1;
@@ -744,6 +764,14 @@ mod tests {
         let doc = parse_document("`x = A2 + @H * 3`").unwrap();
         let expr = &doc.definitions[0].value;
         assert!(matches!(expr, Expr::Binary { op: BinOp::Add, .. }));
+    }
+
+    #[test]
+    fn parses_calc_fence_block() {
+        let src = "```calc\nb = 12.5 m\nH = 2.4 m\nmu = 0.385\n```\n";
+        let doc = parse_document(src).unwrap();
+        let names: Vec<&str> = doc.definitions.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["b", "H", "mu"]);
     }
 
     #[test]

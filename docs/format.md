@@ -75,6 +75,6 @@ For constructs that outgrow plain Markdown, the format will use fenced blocks
 (still valid Markdown, ignored by other renderers):
 
 - `@plot(Q(H), H = 0..3 m)` — one-line plot directive (implemented).
-- ```` ```plot ```` — declarative plot block.
-- ```` ```calc ```` — block of definitions/statements.
+- ```` ```calc ```` — a fenced block of definitions (implemented).
+- ```` ```plot ```` — declarative (multi-series) plot block.
 - ```` ```table ```` — multi-line generated table block.
