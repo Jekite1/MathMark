@@ -7,7 +7,7 @@ use tauri::Emitter;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use mm_ast::{Block, Definition, Expr};
-use mm_eval::typeset::quantity_html;
+use mm_eval::typeset::{quantity_latex, unit_latex_expr};
 use mm_eval::{Evaluator, definition_dependencies, definition_graph};
 use mm_export::svg;
 use mm_parser::{PillKind, parse_document, pills};
@@ -29,14 +29,18 @@ enum BlockItem {
     Heading {
         level: u8,
         text: String,
+        start: usize,
+        end: usize,
     },
     Paragraph {
         text: String,
+        start: usize,
+        end: usize,
     },
     Definition {
         name: String,
         value: String,
-        value_html: String,
+        value_latex: String,
         formula: Option<String>,
         substituted: Option<String>,
         deps: Vec<String>,
@@ -56,16 +60,24 @@ struct TableItem {
     columns: Vec<ColumnItem>,
     header_levels: Vec<Vec<GroupItem>>,
     rows: Vec<Vec<Option<String>>>,
-    /// Per-cell typeset HTML (units with superscripts).
-    rows_html: Vec<Vec<Option<String>>>,
-    /// Per-cell formula spans in character offsets (None for literals/empty).
-    spans: Vec<Vec<Option<(usize, usize)>>>,
+    /// Per-cell LaTeX (rendered with KaTeX in the UI).
+    rows_latex: Vec<Vec<Option<String>>>,
+    /// Per-cell editable spans in character offsets (None for empty cells).
+    spans: Vec<Vec<Option<CellSpanItem>>>,
+}
+
+#[derive(Serialize)]
+struct CellSpanItem {
+    start: usize,
+    end: usize,
+    formula: bool,
 }
 
 #[derive(Serialize)]
 struct ColumnItem {
     name: String,
     unit: Option<String>,
+    unit_latex: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -163,18 +175,24 @@ fn compute(source: String) -> Projection {
     let mut blocks = Vec::new();
     for (block_index, block) in doc.blocks.iter().enumerate() {
         match block {
-            Block::Heading { level, text } => blocks.push(BlockItem::Heading {
+            Block::Heading { level, text, span } => blocks.push(BlockItem::Heading {
                 level: *level,
                 text: text.clone(),
+                start: char_offset(&source, span.start as usize),
+                end: char_offset(&source, span.end as usize),
             }),
-            Block::Paragraph(text) => blocks.push(BlockItem::Paragraph { text: text.clone() }),
+            Block::Paragraph { text, span } => blocks.push(BlockItem::Paragraph {
+                text: text.clone(),
+                start: char_offset(&source, span.start as usize),
+                end: char_offset(&source, span.end as usize),
+            }),
             Block::Definition(def) => {
                 if let Some(q) = values.get(&def.name) {
                     let (formula, substituted) = match &def.value {
                         Expr::Quantity { .. } => (None, None),
                         _ => (
-                            Some(ev.render_html(&def.value, false)),
-                            Some(ev.render_html(&def.value, true)),
+                            Some(ev.render_latex(&def.value, false)),
+                            Some(ev.render_latex(&def.value, true)),
                         ),
                     };
                     let deps: Vec<String> = definition_dependencies(def)
@@ -184,7 +202,7 @@ fn compute(source: String) -> Projection {
                     blocks.push(BlockItem::Definition {
                         name: def.name.clone(),
                         value: q.to_string(),
-                        value_html: quantity_html(q),
+                        value_latex: quantity_latex(q),
                         formula,
                         substituted,
                         deps,
@@ -236,6 +254,7 @@ impl TableItem {
                 .map(|c| ColumnItem {
                     name: c.name.clone(),
                     unit: c.unit.map(|u| u.to_string()),
+                    unit_latex: c.unit.map(|u| unit_latex_expr(&u)),
                 })
                 .collect(),
             header_levels: t
@@ -257,10 +276,10 @@ impl TableItem {
                 .iter()
                 .map(|row| row.iter().map(|c| c.map(|q| q.to_string())).collect())
                 .collect(),
-            rows_html: t
+            rows_latex: t
                 .rows
                 .iter()
-                .map(|row| row.iter().map(|c| c.map(|q| quantity_html(&q))).collect())
+                .map(|row| row.iter().map(|c| c.map(|q| quantity_latex(&q))).collect())
                 .collect(),
             spans: t
                 .spans
@@ -268,11 +287,10 @@ impl TableItem {
                 .map(|row| {
                     row.iter()
                         .map(|span| {
-                            span.map(|(start, end)| {
-                                (
-                                    char_offset(source, start as usize),
-                                    char_offset(source, end as usize),
-                                )
+                            span.map(|s| CellSpanItem {
+                                start: char_offset(source, s.start as usize),
+                                end: char_offset(source, s.end as usize),
+                                formula: s.formula,
                             })
                         })
                         .collect()
@@ -360,6 +378,64 @@ pub fn run() {
                     &PredefinedMenuItem::copy(app, None)?,
                     &PredefinedMenuItem::paste(app, None)?,
                     &PredefinedMenuItem::select_all(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(
+                        app,
+                        "find",
+                        "Find in Document…",
+                        true,
+                        Some("CmdOrCtrl+F"),
+                    )?,
+                ],
+            )?;
+            let view_source =
+                MenuItem::with_id(app, "view-source", "Source", true, Some("CmdOrCtrl+1"))?;
+            let view_split =
+                MenuItem::with_id(app, "view-split", "Split", true, Some("CmdOrCtrl+2"))?;
+            let view_sheet =
+                MenuItem::with_id(app, "view-sheet", "Sheet", true, Some("CmdOrCtrl+3"))?;
+            let font_inc = MenuItem::with_id(
+                app,
+                "font-inc",
+                "Increase Output Text",
+                true,
+                Some("CmdOrCtrl+="),
+            )?;
+            let font_dec = MenuItem::with_id(
+                app,
+                "font-dec",
+                "Decrease Output Text",
+                true,
+                Some("CmdOrCtrl+-"),
+            )?;
+            let font_reset = MenuItem::with_id(
+                app,
+                "font-reset",
+                "Reset Output Text Size",
+                true,
+                None::<&str>,
+            )?;
+            let theme_toggle = MenuItem::with_id(
+                app,
+                "theme-toggle",
+                "Toggle Light / Dark Theme",
+                true,
+                None::<&str>,
+            )?;
+            let view = Submenu::with_items(
+                app,
+                "View",
+                true,
+                &[
+                    &view_source,
+                    &view_split,
+                    &view_sheet,
+                    &PredefinedMenuItem::separator(app)?,
+                    &font_inc,
+                    &font_dec,
+                    &font_reset,
+                    &PredefinedMenuItem::separator(app)?,
+                    &theme_toggle,
                 ],
             )?;
             let window = Submenu::with_items(
@@ -372,7 +448,7 @@ pub fn run() {
                     &PredefinedMenuItem::fullscreen(app, None)?,
                 ],
             )?;
-            let menu = Menu::with_items(app, &[&file, &edit, &window])?;
+            let menu = Menu::with_items(app, &[&file, &edit, &view, &window])?;
             app.set_menu(menu)?;
             Ok(())
         })
@@ -385,6 +461,30 @@ pub fn run() {
             }
             "settings" => {
                 let _ = app.emit("menu-settings", ());
+            }
+            "find" => {
+                let _ = app.emit("menu-find", ());
+            }
+            "view-source" => {
+                let _ = app.emit("menu-mode-source", ());
+            }
+            "view-split" => {
+                let _ = app.emit("menu-mode-split", ());
+            }
+            "view-sheet" => {
+                let _ = app.emit("menu-mode-sheet", ());
+            }
+            "font-inc" => {
+                let _ = app.emit("menu-font-increase", ());
+            }
+            "font-dec" => {
+                let _ = app.emit("menu-font-decrease", ());
+            }
+            "font-reset" => {
+                let _ = app.emit("menu-font-reset", ());
+            }
+            "theme-toggle" => {
+                let _ = app.emit("menu-theme-toggle", ());
             }
             _ => {}
         })

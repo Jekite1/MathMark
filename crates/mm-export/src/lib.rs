@@ -259,10 +259,12 @@ fn latex_unit_dim(dim: mm_units::Dimension) -> String {
 
 fn latex_unit_expr(unit: UnitExpr) -> String {
     if unit.is_affine() {
-        format!("\\text{{{}}}", latex_escape(&unit.to_string()))
-    } else {
-        latex_unit_dim(unit.dim)
+        return format!("\\text{{{}}}", latex_escape(&unit.to_string()));
     }
+    if let Some(sym) = mm_units::unit_symbol(unit.dim, unit.scale, unit.offset) {
+        return format!("\\mathrm{{{}}}", latex_escape(sym));
+    }
+    latex_unit_dim(unit.dim)
 }
 
 fn latex_quantity(q: &Quantity) -> String {

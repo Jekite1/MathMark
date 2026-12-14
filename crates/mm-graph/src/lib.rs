@@ -81,7 +81,10 @@ impl Graph {
             .map(|(n, _)| *n)
             .collect();
         let mut order = Vec::with_capacity(self.deps.len());
-        while let Some(node) = ready.pop() {
+        while !ready.is_empty() {
+            // Deterministic choice among independent nodes.
+            ready.sort_unstable();
+            let node = ready.remove(0);
             order.push(node.to_string());
             if let Some(deps) = dependents.get(node) {
                 for &dep in deps {

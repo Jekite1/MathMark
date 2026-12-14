@@ -6,16 +6,18 @@
   import Editor from "./Editor.svelte";
   import Preview from "./Preview.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
-  import { SNIPPET_GROUPS } from "./snippets";
+  import TableBuilder from "./TableBuilder.svelte";
+  import FormulasPanel from "./FormulasPanel.svelte";
   import {
     DEFAULT_SETTINGS,
+    FONT_OPTIONS,
     loadSettings,
     saveSettings,
     type AppSettings,
   } from "./settings";
   import type { Projection } from "./types";
 
-  // macOS uses the native global menu (File > Open/Save) instead of buttons.
+  // macOS uses the native global menu (File > Open/Save, View, Settings).
   const isMac = navigator.userAgent.includes("Macintosh");
 
   type Mode = "source" | "split" | "sheet";
@@ -55,6 +57,8 @@
   let editor: Editor | undefined = $state();
   let showSnippets = $state(false);
   let showSettings = $state(false);
+  let showTableBuilder = $state(false);
+  let dragging = $state(false);
   let settings = $state<AppSettings>(loadSettings());
 
   $effect(() => {
@@ -65,13 +69,15 @@
     settings = { ...DEFAULT_SETTINGS };
   }
 
-  async function insertSnippet(code: string) {
-    showSnippets = false;
-    if (mode === "sheet") {
-      mode = "split";
-      await tick();
-    }
-    editor?.insertText(code);
+  function adjustFont(delta: number) {
+    settings.outputFontSize = Math.min(
+      28,
+      Math.max(11, settings.outputFontSize + delta),
+    );
+  }
+
+  function toggleTheme() {
+    settings.theme = settings.theme === "dark" ? "light" : "dark";
   }
 
   let projection = $state<Projection>({
@@ -89,7 +95,7 @@
   function onInput(v: string) {
     source = v;
     clearTimeout(timer);
-    timer = setTimeout(compute, 200);
+    timer = setTimeout(compute, 120);
   }
 
   async function openFile() {
@@ -128,7 +134,28 @@
     }
   }
 
+  async function insertSnippet(code: string) {
+    showSnippets = false;
+    if (mode === "sheet") {
+      mode = "split";
+      await tick();
+    }
+    editor?.insertText(code);
+  }
+
+  async function insertTableMarkdown(markdown: string) {
+    showTableBuilder = false;
+    if (mode === "sheet") {
+      mode = "split";
+      await tick();
+    }
+    editor?.insertText(markdown);
+  }
+
+  // ---- Formula / text popup editing -------------------------------------
+  type EditKind = "definition" | "formula" | "literal" | "text";
   let editing = $state<{
+    kind: EditKind;
     start: number;
     end: number;
     name: string;
@@ -138,46 +165,141 @@
   } | null>(null);
 
   function openEditor(
+    kind: EditKind,
     start: number,
     end: number,
     name: string,
     x: number,
     y: number,
   ) {
-    editing = { start, end, name, text: source.slice(start, end), x, y };
+    const left = Math.max(8, Math.min(x, window.innerWidth - 380));
+    const top = Math.max(8, Math.min(y + 10, window.innerHeight - 230));
+    editing = { kind, start, end, name, text: source.slice(start, end), x: left, y: top };
   }
 
-  function onEditDefinition(
-    start: number,
-    end: number,
-    name: string,
-    x: number,
-    y: number,
-  ) {
-    openEditor(start, end, name, x, y);
+  function onEditDefinition(start: number, end: number, name: string, x: number, y: number) {
+    openEditor("definition", start, end, name, x, y);
   }
 
   function onEditCell(
     start: number,
     end: number,
     label: string,
+    formula: boolean,
     x: number,
     y: number,
   ) {
-    openEditor(start, end, label, x, y);
+    openEditor(formula ? "formula" : "literal", start, end, label, x, y);
+  }
+
+  function onEditText(start: number, end: number, label: string, x: number, y: number) {
+    openEditor("text", start, end, label, x, y);
   }
 
   function focusOnMount(node: HTMLTextAreaElement) {
-    queueMicrotask(() => node.focus());
+    queueMicrotask(() => {
+      node.focus();
+      const len = node.value.length;
+      node.setSelectionRange(len, len);
+    });
   }
 
   function applyEdit() {
-    if (editing) {
-      source =
-        source.slice(0, editing.start) + editing.text + source.slice(editing.end);
-      editing = null;
-      compute();
+    if (!editing) return;
+    let replacement = editing.text;
+    if (editing.kind === "literal") {
+      const t = editing.text.trim();
+      replacement = t.startsWith("=") ? "`" + t.replace(/`/g, "") + "`" : editing.text;
     }
+    source =
+      source.slice(0, editing.start) + replacement + source.slice(editing.end);
+    editing = null;
+    compute();
+  }
+
+  // ---- Resizable split pane ---------------------------------------------
+  function startResize(e: PointerEvent) {
+    e.preventDefault();
+    const panes = (e.currentTarget as HTMLElement).parentElement;
+    if (!panes) return;
+    dragging = true;
+    const rect = panes.getBoundingClientRect();
+    const move = (ev: PointerEvent) => {
+      const ratio = (ev.clientX - rect.left) / rect.width;
+      settings.splitRatio = Math.min(0.8, Math.max(0.2, ratio));
+    };
+    const up = () => {
+      dragging = false;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  function adjustSplit(delta: number) {
+    settings.splitRatio = Math.min(0.8, Math.max(0.2, settings.splitRatio + delta));
+  }
+
+  // ---- Find bar ----------------------------------------------------------
+  let showFind = $state(false);
+  let findQuery = $state("");
+  let findIndex = $state(0);
+  let findInput: HTMLInputElement | undefined = $state();
+
+  interface FindMatch {
+    start: number;
+    end: number;
+    line: number;
+  }
+
+  const findMatches = $derived.by<FindMatch[]>(() => {
+    const q = findQuery.trim();
+    if (!q) return [];
+    const hay = source.toLowerCase();
+    const needle = q.toLowerCase();
+    const out: FindMatch[] = [];
+    let pos = 0;
+    let line = 1;
+    let countedTo = 0;
+    while (out.length < 500) {
+      const i = hay.indexOf(needle, pos);
+      if (i < 0) break;
+      for (let k = countedTo; k < i; k++) {
+        if (source.charCodeAt(k) === 10) line++;
+      }
+      countedTo = i;
+      out.push({ start: i, end: i + needle.length, line });
+      pos = i + Math.max(1, needle.length);
+    }
+    return out;
+  });
+
+  async function openFind() {
+    showFind = true;
+    if (mode === "sheet") mode = "split";
+    await tick();
+    findInput?.focus();
+    findInput?.select();
+  }
+
+  async function jumpToMatch(delta: number) {
+    await tick();
+    const ms = findMatches;
+    if (!ms.length) return;
+    findIndex = ((findIndex + delta) % ms.length + ms.length) % ms.length;
+    const m = ms[findIndex];
+    editor?.gotoOffset(m.start, m.end);
+  }
+
+  function onFindInput() {
+    findIndex = 0;
+    jumpToMatch(0);
+  }
+
+  function closeFind() {
+    showFind = false;
+    editor?.focus();
   }
 
   compute();
@@ -185,29 +307,66 @@
   onMount(() => {
     savedSource = source;
     const unlisteners: (() => void)[] = [];
-    listen("menu-open", () => openFile()).then((fn) => unlisteners.push(fn));
-    listen("menu-save", () => saveFile()).then((fn) => unlisteners.push(fn));
-    listen("menu-settings", () => (showSettings = true)).then((fn) =>
-      unlisteners.push(fn),
-    );
-    return () => unlisteners.forEach((fn) => fn());
+    const listenTo = (name: string, cb: () => void) => {
+      listen(name, cb).then((fn) => unlisteners.push(fn));
+    };
+    listenTo("menu-open", openFile);
+    listenTo("menu-save", saveFile);
+    listenTo("menu-settings", () => (showSettings = true));
+    listenTo("menu-find", openFind);
+    listenTo("menu-mode-source", () => (mode = "source"));
+    listenTo("menu-mode-split", () => (mode = "split"));
+    listenTo("menu-mode-sheet", () => (mode = "sheet"));
+    listenTo("menu-font-increase", () => adjustFont(1));
+    listenTo("menu-font-decrease", () => adjustFont(-1));
+    listenTo("menu-font-reset", () => (settings.outputFontSize = DEFAULT_SETTINGS.outputFontSize));
+    listenTo("menu-theme-toggle", toggleTheme);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        openFind();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      unlisteners.forEach((fn) => fn());
+    };
   });
+
+  function onWindowClick(e: MouseEvent) {
+    showSnippets = false;
+    const target = e.target as Element | null;
+    if (
+      editing &&
+      !target?.closest?.(".popover") &&
+      !target?.closest?.("[data-edit-trigger]")
+    ) {
+      editing = null;
+    }
+  }
 </script>
 
 <svelte:window
-  onclick={() => (showSnippets = false)}
+  onclick={onWindowClick}
   onkeydown={(e) => {
     if (e.key === "Escape") {
       showSnippets = false;
       editing = null;
       showSettings = false;
+      showTableBuilder = false;
+      showFind = false;
     }
   }}
 />
 
 <div
   class="app"
-  style={`--output-font:${settings.outputFont};--output-size:${settings.outputFontSize}px;--editor-size:${settings.editorFontSize}px`}
+  class:theme-dark={settings.theme === "dark"}
+  class:pill-soft={settings.pillStyle === "soft"}
+  class:pill-outline={settings.pillStyle === "outline"}
+  class:smooth-cursor={settings.smoothCursor}
+  style={`--output-font:${settings.outputFont};--output-size:${settings.outputFontSize}px;--editor-size:${settings.editorFontSize}px;--editor-font:${settings.editorFont}`}
 >
   <header class="bar">
     <span class="brand">MathMark</span>
@@ -217,54 +376,60 @@
     {/if}
     <div class="modes">
       {#each MODES as m}
-        <button
-          class:active={mode === m.id}
-          onclick={() => (mode = m.id)}
-        >
+        <button class:active={mode === m.id} onclick={() => (mode = m.id)}>
           {m.label}
         </button>
       {/each}
     </div>
-    <div class="snippets-wrap" onclick={(e) => e.stopPropagation()} role="presentation">
-      <button class="snippets-btn" onclick={() => (showSnippets = !showSnippets)}>
+    <div class="snippets-wrap" role="presentation" onclick={(e) => e.stopPropagation()}>
+      <button
+        class="snippets-btn"
+        class:active={showSnippets}
+        onclick={() => (showSnippets = !showSnippets)}
+      >
         Formulas ▾
       </button>
       {#if showSnippets}
-        <div class="snippets-panel">
-          {#each SNIPPET_GROUPS as group}
-            <div class="snippet-group">
-              <div class="snippet-title">{group.title}</div>
-              {#each group.items as item}
-                <button
-                  type="button"
-                  class="snippet"
-                  title={item.hint}
-                  onclick={() => insertSnippet(item.code)}
-                >
-                  <span class="snippet-label">{item.label}</span>
-                  <span class="snippet-hint">{item.hint}</span>
-                </button>
-              {/each}
-            </div>
-          {/each}
-        </div>
+        <FormulasPanel onInsert={insertSnippet} onClose={() => (showSnippets = false)} />
       {/if}
     </div>
-    <button
-      type="button"
-      class="settings-btn"
-      title="Settings"
-      onclick={() => (showSettings = true)}
-    >
-      ⚙ Settings
+    <button class="tool-btn" title="Create a table" onclick={() => (showTableBuilder = true)}>
+      ▦ Table
     </button>
+    <button class="tool-btn" title="Find in document (⌘F)" onclick={openFind}>
+      ⌕ Find
+    </button>
+    <div class="font-controls" title="Output font and size">
+      <select class="font-select" aria-label="Output font" bind:value={settings.outputFont}>
+        {#each FONT_OPTIONS as font}
+          <option value={font.value}>{font.label}</option>
+        {/each}
+      </select>
+      <div class="size-stepper">
+        <button type="button" title="Smaller output text" onclick={() => adjustFont(-1)}>A−</button>
+        <span>{settings.outputFontSize}</span>
+        <button type="button" title="Larger output text" onclick={() => adjustFont(1)}>A+</button>
+      </div>
+    </div>
+    <button class="tool-btn" title="Toggle theme" onclick={toggleTheme}>
+      {settings.theme === "dark" ? "☀" : "☾"}
+    </button>
+    {#if !isMac}
+      <button class="settings-btn" title="Settings" onclick={() => (showSettings = true)}>
+        ⚙
+      </button>
+    {/if}
     <span class="path" class:dirty
       >{currentPath ?? "untitled.calc.md"}{dirty ? " ●" : ""}</span
     >
   </header>
-  <div class="panes">
+
+  <div class="panes" class:dragging>
     {#if mode !== "sheet"}
-      <div class="pane">
+      <div
+        class="pane left"
+        style={mode === "split" ? `flex: 0 0 ${settings.splitRatio * 100}%` : ""}
+      >
         <Editor
           bind:this={editor}
           value={source}
@@ -277,6 +442,23 @@
         />
       </div>
     {/if}
+    {#if mode === "split"}
+      <div
+        class="divider"
+        role="slider"
+        aria-label="Resize panes"
+        aria-orientation="vertical"
+        aria-valuemin="20"
+        aria-valuemax="80"
+        aria-valuenow={Math.round(settings.splitRatio * 100)}
+        tabindex="0"
+        onpointerdown={startResize}
+        onkeydown={(e) => {
+          if (e.key === "ArrowLeft") adjustSplit(-0.03);
+          else if (e.key === "ArrowRight") adjustSplit(0.03);
+        }}
+      ></div>
+    {/if}
     {#if mode !== "source"}
       <div class="pane right">
         <Preview
@@ -284,30 +466,58 @@
           showSubstituted={settings.showSubstituted}
           {onEditDefinition}
           {onEditCell}
+          {onEditText}
         />
+      </div>
+    {/if}
+
+    {#if showFind}
+      <div class="find-bar" role="presentation" onclick={(e) => e.stopPropagation()}>
+        <input
+          bind:this={findInput}
+          bind:value={findQuery}
+          placeholder="Find in document…"
+          spellcheck="false"
+          oninput={onFindInput}
+          onkeydown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              jumpToMatch(e.shiftKey ? -1 : 1);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              closeFind();
+            }
+          }}
+        />
+        <span class="find-count">
+          {findMatches.length ? `${findIndex + 1}/${findMatches.length}` : "0/0"}
+        </span>
+        <button type="button" title="Previous (Shift+Enter)" onclick={() => jumpToMatch(-1)}>↑</button>
+        <button type="button" title="Next (Enter)" onclick={() => jumpToMatch(1)}>↓</button>
+        <button type="button" title="Close (Esc)" onclick={closeFind}>✕</button>
       </div>
     {/if}
   </div>
 
   {#if editing}
     <div
-      class="popover-backdrop"
-      role="presentation"
-      onclick={() => (editing = null)}
-    ></div>
-    <div
       class="popover"
+      class:wide={editing.kind === "text"}
       role="dialog"
-      aria-label="Edit formula"
+      aria-label="Edit"
       tabindex="-1"
       style={`left:${editing.x}px;top:${editing.y}px`}
       onclick={(e) => e.stopPropagation()}
       onkeydown={() => {}}
     >
-      <div class="pop-title">Edit <code>{editing.name}</code></div>
+      <div class="pop-title">
+        Edit <code>{editing.name}</code>
+        {#if editing.kind === "text"}<span class="pop-kind">text</span>{/if}
+        {#if editing.kind === "literal"}<span class="pop-kind">value or =formula</span>{/if}
+      </div>
       <textarea
         bind:value={editing.text}
-        rows={3}
+        rows={editing.kind === "text" ? 4 : 3}
         use:focusOnMount
         onkeydown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -334,6 +544,13 @@
       onClose={() => (showSettings = false)}
     />
   {/if}
+
+  {#if showTableBuilder}
+    <TableBuilder
+      onInsert={insertTableMarkdown}
+      onClose={() => (showTableBuilder = false)}
+    />
+  {/if}
 </div>
 
 <style>
@@ -342,161 +559,318 @@
     margin: 0;
   }
   .app {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --panel-alt: #fafafa;
+    --border: #d8dde6;
+    --border-soft: #eef1f6;
+    --text: #1a1a1a;
+    --muted: #64748b;
+    --hover: #f0f2f5;
+    --hover-soft: #f2f6ff;
+    --input-bg: #ffffff;
+    --menu-bg: #ffffff;
+    --table-head-bg: #f8fafc;
+    --table-group-bg: #eef2ff;
+    --table-zebra: #fbfcfe;
+    --table-hover: #f4f7ff;
+    --table-edit-hover: #eaf1ff;
+    --result-color: #0b5e2e;
     display: flex;
     flex-direction: column;
     height: 100vh;
-    font-family: system-ui, sans-serif;
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .app.theme-dark {
+    --bg: #14161a;
+    --panel: #1b1e24;
+    --panel-alt: #1f232a;
+    --border: #303642;
+    --border-soft: #262b34;
+    --text: #e6e9ef;
+    --muted: #9aa3b2;
+    --hover: #262b34;
+    --hover-soft: #232a36;
+    --input-bg: #20242c;
+    --menu-bg: #20242c;
+    --table-head-bg: #1f2530;
+    --table-group-bg: #24304a;
+    --table-zebra: #191d24;
+    --table-hover: #232c3b;
+    --table-edit-hover: #2a3a55;
+    --result-color: #6ee7b7;
   }
   .bar {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid #ddd;
-    background: #fafafa;
+    gap: 0.45rem;
+    padding: 0.45rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-alt);
+    flex-wrap: wrap;
   }
   .brand {
-    font-weight: 600;
-    margin-right: 0.5rem;
+    font-weight: 700;
+    margin-right: 0.25rem;
+    letter-spacing: -0.01em;
   }
   .modes {
     display: flex;
-    border: 1px solid #ccc;
-    border-radius: 5px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
     overflow: hidden;
   }
   .modes button {
     border: none;
     border-radius: 0;
-    background: #fff;
-    padding: 4px 14px;
+    background: var(--panel);
+    padding: 4px 12px;
   }
   .modes button + button {
-    border-left: 1px solid #ccc;
+    border-left: 1px solid var(--border);
   }
   .modes button.active {
     background: #2563eb;
     color: #fff;
   }
+  .modes button:hover {
+    background: var(--hover);
+  }
+  .modes button.active:hover {
+    background: #2563eb;
+  }
   .snippets-wrap {
     position: relative;
   }
-  .snippets-panel {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
-    z-index: 150;
-    background: #fff;
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.16);
-    padding: 8px;
-    width: 320px;
-    max-height: 70vh;
-    overflow: auto;
+  .snippets-btn.active {
+    background: var(--hover-soft);
+    border-color: #93b4f5;
   }
-  .snippet-group + .snippet-group {
-    margin-top: 8px;
-    border-top: 1px solid #eee;
-    padding-top: 8px;
+  .tool-btn,
+  .snippets-btn,
+  .settings-btn,
+  .bar > button {
+    font-size: 12.5px;
+    padding: 4px 9px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
   }
-  .snippet-title {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: #888;
-    padding: 2px 6px 4px;
+  .tool-btn:hover,
+  .snippets-btn:hover,
+  .settings-btn:hover,
+  .bar > button:hover {
+    background: var(--hover);
   }
-  .snippet {
+  .font-controls {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    width: 100%;
+    align-items: center;
+    gap: 5px;
+  }
+  .font-select {
+    max-width: 150px;
+    font-size: 12px;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--panel);
+    color: var(--text);
+  }
+  .size-stepper {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--panel);
+  }
+  .size-stepper button {
     border: none;
     background: none;
-    padding: 5px 6px;
-    border-radius: 4px;
-    text-align: left;
+    color: var(--text);
+    padding: 3px 6px;
+    font-size: 12px;
+    cursor: pointer;
   }
-  .snippet:hover {
-    background: #f0f4ff;
+  .size-stepper button:hover {
+    background: var(--hover);
   }
-  .snippet-label {
-    font-size: 13px;
-  }
-  .snippet-hint {
-    font-size: 11px;
-    color: #888;
+  .size-stepper span {
+    font-size: 11.5px;
+    min-width: 20px;
+    text-align: center;
+    color: var(--muted);
     font-family: ui-monospace, monospace;
   }
   .path {
     margin-left: auto;
-    color: #888;
-    font-size: 13px;
+    color: var(--muted);
+    font-size: 12.5px;
     font-family: ui-monospace, monospace;
+    white-space: nowrap;
   }
   .path.dirty {
     color: #b45309;
-  }
-  button {
-    padding: 3px 12px;
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    background: #fff;
-    cursor: pointer;
-  }
-  button:hover {
-    background: #f0f0f0;
-  }
-  .modes button:hover {
-    background: #eee;
-  }
-  .modes button.active:hover {
-    background: #2563eb;
   }
   .panes {
     flex: 1;
     display: flex;
     min-height: 0;
+    position: relative;
   }
   .pane {
-    flex: 1;
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
-    border-right: 1px solid #ddd;
+    background: var(--panel);
+  }
+  .pane.left {
+    border-right: none;
   }
   .pane.right {
     overflow: auto;
+    border-left: 1px solid var(--border);
   }
-  .settings-btn {
-    margin-left: auto;
-    background: #fff;
-  }
-  .settings-btn + .path {
-    margin-left: 0;
-  }
-  .popover-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 199;
+  .divider {
+    flex: 0 0 6px;
+    cursor: col-resize;
     background: transparent;
+    position: relative;
+    z-index: 5;
+    margin: 0 -3px;
+  }
+  .divider::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 2px;
+    background: transparent;
+    transition: background 0.12s;
+  }
+  .divider:hover::after,
+  .dragging .divider::after {
+    background: #6b9cf5;
+  }
+  .dragging {
+    cursor: col-resize;
+    user-select: none;
+  }
+  .find-bar {
+    position: absolute;
+    top: 8px;
+    right: 18px;
+    z-index: 130;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 6px 22px rgba(15, 23, 42, 0.18);
+    padding: 4px 5px;
+  }
+  .find-bar input {
+    width: 210px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    padding: 3px 5px;
+  }
+  .find-count {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    min-width: 34px;
+    text-align: center;
+  }
+  .find-bar button {
+    border: none;
+    background: none;
+    color: var(--text);
+    cursor: pointer;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-size: 12px;
+  }
+  .find-bar button:hover {
+    background: var(--hover);
   }
   .popover {
     position: fixed;
     z-index: 200;
-    background: #fff;
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.22);
     padding: 10px;
-    min-width: 280px;
-    max-width: min(560px, calc(100vw - 24px));
+    min-width: 300px;
+    max-width: min(560px, calc(100vw - 20px));
+  }
+  .popover.wide {
+    width: min(520px, calc(100vw - 20px));
+  }
+  .pop-title {
+    font-size: 12.5px;
+    margin-bottom: 6px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pop-title code {
+    color: var(--text);
+    background: var(--panel-alt);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: ui-monospace, monospace;
+  }
+  .pop-kind {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .popover textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px;
+    resize: vertical;
+    background: var(--input-bg);
+    color: var(--text);
+  }
+  .pop-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 8px;
   }
   .pop-hint {
     margin-right: auto;
-    color: #999;
+    color: var(--muted);
     font-size: 11px;
     font-family: ui-monospace, monospace;
+  }
+  .pop-actions button {
+    padding: 4px 11px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 12.5px;
   }
   .pop-actions button.primary {
     background: #2563eb;
@@ -506,25 +880,39 @@
   .pop-actions button.primary:hover {
     background: #1d4ed8;
   }
-  .pop-title {
-    font-size: 13px;
-    margin-bottom: 6px;
-    color: #555;
+  .app.smooth-cursor :global(.cm-editor .cm-cursor) {
+    transition:
+      left 80ms ease-out,
+      top 80ms ease-out;
   }
-  .popover textarea {
-    width: 100%;
-    box-sizing: border-box;
-    font-family: ui-monospace, monospace;
-    font-size: 13px;
-    border: 1px solid #ccc;
-    border-radius: 4px;
-    padding: 6px;
-    resize: vertical;
+  .app.theme-dark :global(.cm-editor) {
+    background: var(--panel);
+    color: var(--text);
   }
-  .pop-actions {
-    display: flex;
-    gap: 6px;
-    justify-content: flex-end;
-    margin-top: 8px;
+  .app.theme-dark :global(.cm-gutters) {
+    background: var(--panel-alt);
+    color: #6b7280;
+    border-right-color: var(--border);
+  }
+  .app.theme-dark :global(.cm-activeLine),
+  .app.theme-dark :global(.cm-activeLineGutter) {
+    background: #232a36;
+  }
+  .app.theme-dark :global(.cm-cursor) {
+    border-left-color: var(--text);
+  }
+  .app.theme-dark :global(.cm-tooltip) {
+    background: var(--menu-bg);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .app.theme-dark :global(.cm-tooltip-autocomplete > ul > li[aria-selected]) {
+    background: #2c3950;
+    color: #fff;
+  }
+  .app.theme-dark :global(.cm-panels) {
+    background: var(--panel);
+    color: var(--text);
+    border-color: var(--border);
   }
 </style>

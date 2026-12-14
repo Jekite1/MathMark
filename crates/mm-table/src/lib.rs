@@ -7,6 +7,14 @@ use mm_ast::{Cell, Column, ColumnRef, ColumnTree, GeneratedColumn, GeneratedTabl
 use mm_eval::{EvalError, Evaluator};
 use mm_units::{Quantity, UnitExpr};
 
+/// Source span of an editable table cell (byte offsets into the document).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CellSpan {
+    pub start: u32,
+    pub end: u32,
+    pub formula: bool,
+}
+
 /// A table with every cell evaluated to a quantity (or empty).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvaluatedTable {
@@ -16,8 +24,8 @@ pub struct EvaluatedTable {
     pub rows: Vec<Vec<Option<Quantity>>>,
     /// Multi-level header: per level, group labels with their leaf column span.
     pub header_levels: Vec<Vec<HeaderGroup>>,
-    /// Per-cell source spans (byte offsets) for formula cells.
-    pub spans: Vec<Vec<Option<(u32, u32)>>>,
+    /// Per-cell source spans (literals and formulas).
+    pub spans: Vec<Vec<Option<CellSpan>>>,
 }
 
 /// A group label spanning leaf columns `[start, end)` at one header level.
@@ -41,16 +49,27 @@ pub fn evaluate(table: &Table, ev: &Evaluator) -> Result<EvaluatedTable, EvalErr
     }
 
     let mut grid: Vec<Vec<Option<Quantity>>> = Vec::with_capacity(table.rows.len());
-    let mut spans: Vec<Vec<Option<(u32, u32)>>> = Vec::with_capacity(table.rows.len());
+    let mut spans: Vec<Vec<Option<CellSpan>>> = Vec::with_capacity(table.rows.len());
     for (row_i, cells) in table.rows.iter().enumerate() {
         let mut row_vals = vec![None; table.columns.len()];
         let mut row_spans = vec![None; table.columns.len()];
         for (col_j, cell) in cells.iter().enumerate() {
             let value = match cell {
                 Cell::Empty => None,
-                Cell::Literal(v) => Some(apply_column_unit(*v, &table.columns[col_j])),
+                Cell::Literal { value, span } => {
+                    row_spans[col_j] = Some(CellSpan {
+                        start: span.start,
+                        end: span.end,
+                        formula: false,
+                    });
+                    Some(apply_column_unit(*value, &table.columns[col_j]))
+                }
                 Cell::Formula { expr, span } => {
-                    row_spans[col_j] = Some((span.start, span.end));
+                    row_spans[col_j] = Some(CellSpan {
+                        start: span.start,
+                        end: span.end,
+                        formula: true,
+                    });
                     let resolver = |reference: &ColumnRef| {
                         resolve(reference, &grid, &row_vals, row_i, &col_by_name)
                     };
@@ -302,7 +321,10 @@ mod tests {
                 },
             ],
             rows: vec![vec![
-                Cell::Literal(2.0),
+                Cell::Literal {
+                    value: 2.0,
+                    span: dummy_span(),
+                },
                 Cell::Formula {
                     expr: Expr::CellRef(ColumnRef::Current { col: "H".into() }),
                     span: dummy_span(),
@@ -331,7 +353,10 @@ mod tests {
                 },
             ],
             rows: vec![vec![
-                Cell::Literal(2.0),
+                Cell::Literal {
+                    value: 2.0,
+                    span: dummy_span(),
+                },
                 Cell::Formula {
                     expr: Expr::Binary {
                         op: BinOp::Pow,

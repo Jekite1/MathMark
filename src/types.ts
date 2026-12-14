@@ -5,13 +5,13 @@ export interface Projection {
 }
 
 export type BlockItem =
-  | { type: "heading"; level: number; text: string }
-  | { type: "paragraph"; text: string }
+  | { type: "heading"; level: number; text: string; start: number; end: number }
+  | { type: "paragraph"; text: string; start: number; end: number }
   | {
       type: "definition";
       name: string;
       value: string;
-      value_html: string;
+      value_latex: string;
       formula: string | null;
       substituted: string | null;
       deps: string[];
@@ -22,11 +22,11 @@ export type BlockItem =
   | { type: "plot"; svg: string };
 
 export interface TableItem {
-  columns: { name: string; unit: string | null }[];
+  columns: { name: string; unit: string | null; unit_latex: string | null }[];
   header_levels: HeaderGroup[][];
   rows: (string | null)[][];
-  rows_html: (string | null)[][];
-  spans: ([number, number] | null)[][];
+  rows_latex: (string | null)[][];
+  spans: ({ start: number; end: number; formula: boolean } | null)[][];
 }
 
 export interface HeaderGroup {

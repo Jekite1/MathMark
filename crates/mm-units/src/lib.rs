@@ -72,6 +72,12 @@ impl Dimension {
     pub const fn power() -> Self {
         Dimension([2.0, 1.0, -3.0, 0.0, 0.0, 0.0, 0.0])
     }
+    pub const fn voltage() -> Self {
+        Dimension([2.0, 1.0, -3.0, -1.0, 0.0, 0.0, 0.0])
+    }
+    pub const fn resistance() -> Self {
+        Dimension([2.0, 1.0, -3.0, -2.0, 0.0, 0.0, 0.0])
+    }
 
     pub fn is_scalar(self) -> bool {
         self.0.iter().all(|e| *e == 0.0)
@@ -148,11 +154,24 @@ impl fmt::Display for Dimension {
         };
         let num_s = render(&num);
         let den_s = render(&den);
+        let den_len = den.len();
         match (num_s.is_empty(), den_s.is_empty()) {
             (true, true) => f.write_str(""),
             (false, true) => f.write_str(&num_s),
-            (true, false) => write!(f, "1/{den_s}"),
-            (false, false) => write!(f, "{num_s}/{den_s}"),
+            (true, false) => {
+                if den_len > 1 {
+                    write!(f, "1/({den_s})")
+                } else {
+                    write!(f, "1/{den_s}")
+                }
+            }
+            (false, false) => {
+                if den_len > 1 {
+                    write!(f, "{num_s}/({den_s})")
+                } else {
+                    write!(f, "{num_s}/{den_s}")
+                }
+            }
         }
     }
 }
@@ -199,17 +218,60 @@ impl UnitExpr {
     }
 }
 
+/// Map a (dimension, scale, offset) back to a registered unit symbol.
+pub fn unit_symbol(dim: Dimension, scale: f64, offset: f64) -> Option<&'static str> {
+    if offset != 0.0 {
+        if (scale - 1.0).abs() < 1e-9 && (offset - 273.15).abs() < 1e-6 {
+            return Some("°C");
+        }
+        if (scale - 5.0 / 9.0).abs() < 1e-9 && (offset - 255.372_222_222_222_2).abs() < 1e-4 {
+            return Some("°F");
+        }
+        return None;
+    }
+    let candidates: &[(&str, Dimension, f64)] = &[
+        ("m", Dimension::length(), 1.0),
+        ("km", Dimension::length(), 1e3),
+        ("cm", Dimension::length(), 1e-2),
+        ("mm", Dimension::length(), 1e-3),
+        ("kg", Dimension::mass(), 1.0),
+        ("g", Dimension::mass(), 1e-3),
+        ("t", Dimension::mass(), 1e3),
+        ("s", Dimension::time(), 1.0),
+        ("min", Dimension::time(), 60.0),
+        ("h", Dimension::time(), 3600.0),
+        ("A", Dimension::current(), 1.0),
+        ("K", Dimension::temperature(), 1.0),
+        ("mol", Dimension::amount(), 1.0),
+        ("cd", Dimension::luminous_intensity(), 1.0),
+        ("L", Dimension::volume(), 1e-3),
+        ("N", Dimension::force(), 1.0),
+        ("Pa", Dimension::pressure(), 1.0),
+        ("kPa", Dimension::pressure(), 1e3),
+        ("MPa", Dimension::pressure(), 1e6),
+        ("GPa", Dimension::pressure(), 1e9),
+        ("J", Dimension::energy(), 1.0),
+        ("kJ", Dimension::energy(), 1e3),
+        ("MJ", Dimension::energy(), 1e6),
+        ("W", Dimension::power(), 1.0),
+        ("kW", Dimension::power(), 1e3),
+        ("MW", Dimension::power(), 1e6),
+        ("Hz", Dimension::frequency(), 1.0),
+        ("V", Dimension::voltage(), 1.0),
+        ("Ohm", Dimension::resistance(), 1.0),
+    ];
+    for &(sym, d, s) in candidates {
+        if d.approx_eq(dim) && (s - scale).abs() <= 1e-9 * s.abs().max(1.0) {
+            return Some(sym);
+        }
+    }
+    None
+}
+
 impl fmt::Display for UnitExpr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.offset != 0.0 {
-            if (self.scale - 1.0).abs() < 1e-9 && (self.offset - 273.15).abs() < 1e-6 {
-                return f.write_str("°C");
-            }
-            if (self.scale - 5.0 / 9.0).abs() < 1e-9
-                && (self.offset - 255.372_222_222_222_2).abs() < 1e-4
-            {
-                return f.write_str("°F");
-            }
+        if let Some(sym) = unit_symbol(self.dim, self.scale, self.offset) {
+            return f.write_str(sym);
         }
         write!(f, "{}", self.dim)
     }
@@ -509,7 +571,15 @@ impl UnitRegistry {
         add("kPa", Dimension::pressure(), 1e3);
         add("J", Dimension::energy(), 1.0);
         add("W", Dimension::power(), 1.0);
+        add("kW", Dimension::power(), 1e3);
+        add("MW", Dimension::power(), 1e6);
         add("Hz", Dimension::frequency(), 1.0);
+        add("MPa", Dimension::pressure(), 1e6);
+        add("GPa", Dimension::pressure(), 1e9);
+        add("kJ", Dimension::energy(), 1e3);
+        add("MJ", Dimension::energy(), 1e6);
+        add("V", Dimension::voltage(), 1.0);
+        add("Ohm", Dimension::resistance(), 1.0);
 
         // Affine temperatures (coherent value = magnitude * scale + offset).
         let add_affine = |sym: &str, scale: f64, offset: f64| Unit {

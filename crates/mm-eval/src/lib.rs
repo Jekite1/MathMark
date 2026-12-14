@@ -12,7 +12,12 @@ pub mod typeset;
 /// Collect the variable names referenced by an expression.
 pub fn collect_vars(expr: &Expr, out: &mut HashSet<String>) {
     match expr {
-        Expr::Quantity { .. } | Expr::CellRef(_) => {}
+        Expr::Quantity { .. } => {}
+        Expr::CellRef(reference) => {
+            // Outside tables a token like `T2` is lexed as a cell reference;
+            // it may still refer to a document variable of that name.
+            out.insert(reference.to_string());
+        }
         Expr::Var(name) => {
             out.insert(name.clone());
         }
@@ -175,9 +180,9 @@ impl Evaluator {
                 .get(name)
                 .copied()
                 .ok_or_else(|| EvalError::UndefinedVariable(name.clone())),
-            Expr::CellRef(reference) => {
-                resolve_cell(reference).ok_or_else(|| EvalError::UnresolvedCell(reference.clone()))
-            }
+            Expr::CellRef(reference) => resolve_cell(reference)
+                .or_else(|| self.vars.get(&reference.to_string()).copied())
+                .ok_or_else(|| EvalError::UnresolvedCell(reference.clone())),
             Expr::Neg(inner) => Ok(-self.eval_with(inner, resolve_cell)?),
             Expr::Binary { op, lhs, rhs } => self.eval_binary_with(*op, lhs, rhs, resolve_cell),
             Expr::Call { name, args } => self.eval_call_with(name, args, resolve_cell),
@@ -354,9 +359,9 @@ impl Evaluator {
         render(expr, &self.vars, substitute)
     }
 
-    /// Render an expression as styled HTML (fractions, radicals, superscripts).
-    pub fn render_html(&self, expr: &Expr, substitute: bool) -> String {
-        typeset::render_html(expr, &self.vars, substitute)
+    /// Render an expression as LaTeX math (for KaTeX in the UI/exports).
+    pub fn render_latex(&self, expr: &Expr, substitute: bool) -> String {
+        typeset::render_latex(expr, &self.vars, substitute)
     }
 }
 

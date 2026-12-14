@@ -79,9 +79,15 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         if (1..=6).contains(&hash_count) && (after.is_empty() || after[0] == ' ') {
             let text: String = after.into_iter().collect::<String>().trim().to_string();
             if !text.is_empty() {
+                let leading = content.len() - trimmed.len();
+                let after_hash = trimmed.chars().skip(hash_count).collect::<String>();
+                let spaces = after_hash.len() - after_hash.trim_start().len();
+                let start = offset + leading + hash_count + spaces;
+                let end = start + text.len();
                 doc.blocks.push(Block::Heading {
                     level: hash_count as u8,
                     text,
+                    span: Span::new(SourceId(0), start as u32, end as u32),
                 });
             }
             offset += line_len;
@@ -138,15 +144,24 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         // Paragraph text and/or inline definitions.
         let spans = inline_code_spans(content);
         if spans.is_empty() {
-            if !content.trim().is_empty() {
-                doc.blocks
-                    .push(Block::Paragraph(content.trim().to_string()));
+            let text = content.trim();
+            if !text.is_empty() {
+                let leading = content.len() - content.trim_start().len();
+                let start = offset + leading;
+                let end = start + text.len();
+                doc.blocks.push(Block::Paragraph {
+                    text: text.to_string(),
+                    span: Span::new(SourceId(0), start as u32, end as u32),
+                });
             }
         } else {
             let prose = strip_code_spans(content);
             let prose = prose.trim();
             if !prose.is_empty() {
-                doc.blocks.push(Block::Paragraph(prose.to_string()));
+                doc.blocks.push(Block::Paragraph {
+                    text: prose.to_string(),
+                    span: Span::new(SourceId(0), 0, 0),
+                });
             }
             for (code_start, code) in spans {
                 let abs = offset + code_start;
@@ -206,8 +221,8 @@ fn parse_definition_text(
     if tokens.len() < 3 {
         return Ok(None);
     }
-    let is_def =
-        matches!(&tokens[0].kind, TokenKind::Ident(_)) && matches!(&tokens[1].kind, TokenKind::Eq);
+    let is_def = matches!(&tokens[0].kind, TokenKind::Ident(_) | TokenKind::CellRef(_))
+        && matches!(&tokens[1].kind, TokenKind::Eq);
     if !is_def {
         return Ok(None);
     }
@@ -227,6 +242,25 @@ fn parse_unit_str(registry: &UnitRegistry, text: &str) -> Result<UnitExpr, Parse
     let tokens = lex(text, 0);
     let mut parser = Parser::new(tokens, registry);
     parser.parse_unit_expr()
+}
+
+fn is_builtin_function(name: &str) -> bool {
+    matches!(
+        name,
+        "sqrt" | "sin" | "cos" | "tan" | "exp" | "ln" | "log" | "abs"
+    )
+}
+
+/// Split a compact function application such as `sinP` into `("sin", "P")`.
+fn split_builtin_prefix(name: &str) -> Option<(&str, &str)> {
+    for func in ["sqrt", "sin", "cos", "tan", "exp", "ln", "log", "abs"] {
+        if let Some(rest) = name.strip_prefix(func) {
+            if !rest.is_empty() && rest.chars().next().is_some_and(|c| c.is_uppercase()) {
+                return Some((func, rest));
+            }
+        }
+    }
+    None
 }
 
 /// True when every `{` has a matching `}` and at least one brace was seen.
@@ -341,14 +375,10 @@ fn parse_table(
     }
     let mut rows = Vec::new();
     for (row_offset, row_text) in &block[2..] {
-        let code_spans = inline_code_spans(row_text);
-        let mut code_iter = code_spans.iter();
-        let cells = split_table_row(row_text);
+        let cells = split_table_row_offsets(row_text);
         let mut row = Vec::with_capacity(cells.len());
-        for cell in &cells {
-            let is_formula = cell.starts_with('`');
-            let code = if is_formula { code_iter.next() } else { None };
-            row.push(parse_data_cell(registry, cell, *row_offset, code)?);
+        for (cell_start, cell) in &cells {
+            row.push(parse_data_cell(registry, cell, *row_offset + *cell_start)?);
         }
         rows.push(row);
     }
@@ -383,40 +413,66 @@ fn parse_header_cell(
     }
 }
 
+/// Split a table row into trimmed cells with their byte offsets in the row.
+fn split_table_row_offsets(line: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let trimmed_line = line.trim_end();
+    let start_scan = match trimmed_line.find('|') {
+        Some(i) => i + 1,
+        None => 0,
+    };
+    let end_scan = if trimmed_line.ends_with('|') && trimmed_line.len() > start_scan {
+        trimmed_line.len() - 1
+    } else {
+        trimmed_line.len()
+    };
+    let mut seg_start = start_scan;
+    let bytes = line.as_bytes();
+    for i in start_scan..=end_scan {
+        if i == end_scan || bytes.get(i) == Some(&b'|') {
+            let seg = &line[seg_start..i];
+            let lead = seg.len() - seg.trim_start().len();
+            let trimmed = seg.trim();
+            out.push((seg_start + lead, trimmed));
+            seg_start = i + 1;
+        }
+    }
+    out
+}
+
 fn parse_data_cell(
     registry: &UnitRegistry,
     cell: &str,
-    row_offset: usize,
-    code_span: Option<&(usize, &str)>,
+    cell_start: usize,
 ) -> Result<Cell, ParseError> {
     let cell = cell.trim();
     if cell.is_empty() {
         return Ok(Cell::Empty);
     }
-    if let Some((code_start, code)) = code_span {
-        let inner = code.trim();
+    if let Some(without_open) = cell.strip_prefix('`') {
+        let close = without_open.find('`').unwrap_or(without_open.len());
+        let raw = &without_open[..close];
+        let inner = raw.trim();
         if let Some(rest) = inner.strip_prefix('=') {
-            let expr = parse_expr_str(registry, rest, row_offset + code_start)?;
-            let span = formula_span(row_offset, *code_start, code);
+            let trimmed_rest = rest.trim();
+            let raw_lead = raw.len() - raw.trim_start().len();
+            let after_eq = rest.len() - trimmed_rest.len();
+            let base = cell_start + 1 + raw_lead + 1 + after_eq;
+            let expr = parse_expr_str(registry, trimmed_rest, base)?;
+            let span = Span::new(SourceId(0), base as u32, (base + trimmed_rest.len()) as u32);
             return Ok(Cell::Formula { expr, span });
         }
         return Ok(Cell::Empty);
     }
     if let Ok(value) = cell.parse::<f64>() {
-        return Ok(Cell::Literal(value));
+        let span = Span::new(
+            SourceId(0),
+            cell_start as u32,
+            (cell_start + cell.len()) as u32,
+        );
+        return Ok(Cell::Literal { value, span });
     }
     Ok(Cell::Empty)
-}
-
-/// Byte span of the formula (after the leading `=`) within a table code span.
-fn formula_span(row_offset: usize, code_start: usize, code: &str) -> Span {
-    let code = code.trim();
-    let after_eq = code.strip_prefix('=').unwrap_or(code);
-    let trimmed = after_eq.trim_start();
-    let skip = after_eq.len() - trimmed.len();
-    let start = row_offset + code_start + 1 + skip;
-    let end = start + trimmed.trim_end().len();
-    Span::new(SourceId(0), start as u32, end as u32)
 }
 
 fn parse_generated_table_directive(
@@ -714,7 +770,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_definition(&mut self) -> Result<Definition, ParseError> {
-        let name = self.expect_ident("expected a variable name")?;
+        let name = match self.peek_kind().cloned() {
+            Some(TokenKind::Ident(name)) | Some(TokenKind::CellRef(name)) => {
+                self.bump();
+                name
+            }
+            _ => return Err(self.error("expected a variable name")),
+        };
         self.expect(TokenKind::Eq, "expected '='")?;
         let value = self.parse_expr()?;
         let target_unit = if self.peek_is(&TokenKind::Arrow) {
@@ -839,6 +901,20 @@ impl<'a> Parser<'a> {
                     }
                     self.expect(TokenKind::RParen, "expected ')'")?;
                     Ok(Expr::Call { name, args })
+                } else if is_builtin_function(&name) && self.starts_primary() {
+                    // Calculator/Mathcad-style application without parentheses:
+                    // `sin P`, `sqrt 4`.
+                    let arg = self.parse_unary()?;
+                    Ok(Expr::Call {
+                        name,
+                        args: vec![arg],
+                    })
+                } else if let Some((func, arg)) = split_builtin_prefix(&name) {
+                    // Compact form: `sinP` means `sin(P)`.
+                    Ok(Expr::Call {
+                        name: func.to_string(),
+                        args: vec![Expr::Var(arg.to_string())],
+                    })
                 } else {
                     Ok(Expr::Var(name))
                 }
@@ -862,6 +938,20 @@ impl<'a> Parser<'a> {
             Some(other) => Err(self.error(format!("unexpected token {other:?}"))),
             None => Err(self.error("unexpected end of input")),
         }
+    }
+
+    fn starts_primary(&self) -> bool {
+        matches!(
+            self.peek_kind(),
+            Some(
+                TokenKind::Number(_)
+                    | TokenKind::Ident(_)
+                    | TokenKind::CellRef(_)
+                    | TokenKind::LParen
+                    | TokenKind::At
+                    | TokenKind::Minus
+            )
+        )
     }
 
     fn at_unit_start(&self) -> bool {
@@ -1006,8 +1096,22 @@ mod tests {
         let table = tables[0];
         assert_eq!(table.columns[0].name, "H");
         assert!(table.columns[0].unit.is_some());
-        assert!(matches!(&table.rows[0][0], Cell::Literal(0.5)));
-        assert!(matches!(&table.rows[0][1], Cell::Formula { .. }));
+        match &table.rows[0][0] {
+            Cell::Literal { value, span } => {
+                assert!((*value - 0.5).abs() < 1e-12);
+                assert_eq!(&src[span.start as usize..span.end as usize], "0.5");
+            }
+            other => panic!("expected literal, got {other:?}"),
+        }
+        match &table.rows[0][1] {
+            Cell::Formula { span, .. } => {
+                assert_eq!(
+                    &src[span.start as usize..span.end as usize],
+                    "mu * A2^(3/2)"
+                );
+            }
+            other => panic!("expected formula, got {other:?}"),
+        }
     }
 
     #[test]
@@ -1023,6 +1127,20 @@ mod tests {
                 y: "Q".into(),
             }
         );
+    }
+
+    #[test]
+    fn parses_function_application_without_parentheses() {
+        let doc = parse_document("`P = 1`\n`a = sinP`\n`b = sin P`\n").unwrap();
+        let defs: Vec<_> = doc.definitions().collect();
+        assert!(matches!(
+            &defs[1].value,
+            Expr::Call { name, args } if name == "sin" && matches!(&args[0], Expr::Var(v) if v == "P")
+        ));
+        assert!(matches!(
+            &defs[2].value,
+            Expr::Call { name, args } if name == "sin" && matches!(&args[0], Expr::Var(v) if v == "P")
+        ));
     }
 
     #[test]

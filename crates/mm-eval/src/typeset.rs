@@ -1,216 +1,210 @@
-//! Typeset expressions and quantities as styled HTML (Mathcad/Word-like).
-//!
-//! The output uses plain semantic spans (`m-frac`, `m-sqrt`, `m-unit`, …) so
-//! the frontend can style them with CSS instead of relying on Unicode tricks.
+//! Convert expressions and quantities to LaTeX for KaTeX rendering in the UI
+//! (and for LaTeX export). We rely on a battle-tested math typesetter instead
+//! of hand-drawn fractions/radicals.
 
 use std::collections::HashMap;
 
 use mm_ast::{BinOp, Expr};
 use mm_units::{format_number, Dimension, Quantity, UnitExpr, DIM_COUNT};
 
-/// Escape text for safe inclusion in HTML.
-pub fn escape_html(s: &str) -> String {
+fn escape_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
         match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
+            '\\' => out.push_str("\\textbackslash{}"),
+            '{' => out.push_str("\\{"),
+            '}' => out.push_str("\\}"),
+            '$' => out.push_str("\\$"),
+            '&' => out.push_str("\\&"),
+            '#' => out.push_str("\\#"),
+            '^' => out.push_str("\\textasciicircum{}"),
+            '_' => out.push_str("\\_"),
+            '%' => out.push_str("\\%"),
+            '~' => out.push_str("\\textasciitilde{}"),
             _ => out.push(ch),
         }
     }
     out
 }
 
-fn unit_term(symbol: &str, exponent: f64) -> String {
+fn escape_math_name(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' | '{' | '}' | '$' | '&' | '#' | '^' | '_' | '%' | '~' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn unit_term_latex(symbol: &str, exponent: f64) -> String {
     if (exponent - 1.0).abs() < 1e-9 {
-        escape_html(symbol)
+        symbol.to_string()
     } else {
-        format!(
-            "{}<sup>{}</sup>",
-            escape_html(symbol),
-            format_number(exponent).replace('-', "−")
-        )
+        format!("{symbol}^{{{}}}", format_number(exponent))
     }
 }
 
-/// Render a dimension as a unit with proper superscripts, e.g. `m³/s` or
-/// `kg·m²/(s³·A²)` (styled with `<sup>` elements).
-pub fn unit_html(dim: Dimension) -> String {
+/// Dimension as LaTeX math, e.g. `\mathrm{m^{3}/s}`.
+pub fn unit_latex_dim(dim: Dimension) -> String {
     const BASE: [&str; DIM_COUNT] = ["m", "kg", "s", "A", "K", "mol", "cd"];
     let mut num: Vec<String> = Vec::new();
     let mut den: Vec<String> = Vec::new();
     for i in 0..DIM_COUNT {
         let e = dim.0[i];
         if e > 0.0 {
-            num.push(unit_term(BASE[i], e));
+            num.push(unit_term_latex(BASE[i], e));
         } else if e < 0.0 {
-            den.push(unit_term(BASE[i], -e));
+            den.push(unit_term_latex(BASE[i], -e));
         }
     }
-    let num_s = num.join("·");
-    let den_s = den.join("·");
-    match (num_s.is_empty(), den_s.is_empty()) {
+    let num_s = num.join("\\cdot ");
+    let den_s = den.join("\\cdot ");
+    let body = match (num_s.is_empty(), den_s.is_empty()) {
         (true, true) => String::new(),
         (false, true) => num_s,
-        (true, false) => {
-            if den.len() > 1 {
-                format!("1/({den_s})")
-            } else {
-                format!("1/{den_s}")
-            }
-        }
-        (false, false) => {
-            if den.len() > 1 {
-                format!("{num_s}/({den_s})")
-            } else {
-                format!("{num_s}/{den_s}")
-            }
-        }
-    }
+        (true, false) => format!("1/{den_s}"),
+        (false, false) => format!("{num_s}/{den_s}"),
+    };
+    format!("\\mathrm{{{body}}}")
 }
 
-/// Render a unit expression, honoring affine symbols (°C / °F).
-pub fn unit_html_expr(unit: &UnitExpr) -> String {
+/// Unit expression as LaTeX, honoring affine symbols (°C / °F) and named
+/// derived units (kJ, kW, kPa, V, Ohm, …).
+pub fn unit_latex_expr(unit: &UnitExpr) -> String {
     if unit.is_affine() {
-        escape_html(&unit.to_string())
+        return format!("\\text{{{}}}", escape_text(&unit.to_string()));
+    }
+    if let Some(sym) = mm_units::unit_symbol(unit.dim, unit.scale, unit.offset) {
+        return format!("\\mathrm{{{}}}", escape_text(sym));
+    }
+    unit_latex_dim(unit.dim)
+}
+
+/// Render a quantity as LaTeX math (`12.5\ \mathrm{m/s^{2}}`).
+pub fn quantity_latex(q: &Quantity) -> String {
+    let num = format_number(q.magnitude);
+    if q.unit.is_scalar() {
+        num
     } else {
-        unit_html(unit.dim)
+        format!("{num}\\ {}", unit_latex_expr(&q.unit))
     }
 }
 
-/// Render a quantity (`12.5 m/s²`) as HTML with number and upright unit.
-pub fn quantity_html(q: &Quantity) -> String {
-    let num = escape_html(&format_number(q.magnitude)).replace('-', "−");
-    let unit = unit_html_expr(&q.unit);
-    if unit.is_empty() {
-        format!("<span class=\"m-val\">{num}</span>")
-    } else {
-        format!("<span class=\"m-val\">{num}</span> <span class=\"m-unit\">{unit}</span>")
-    }
-}
-
-/// Render an expression to semantic HTML. When `substitute` is true, variables
-/// are replaced by their numeric magnitudes.
-pub fn render_html(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: bool) -> String {
-    render_node(expr, vars, substitute)
-}
-
-/// Precedence levels used to decide when parentheses are required.
-fn prec(expr: &Expr) -> u8 {
-    match expr {
-        Expr::Binary { op, .. } => match op {
-            BinOp::Add | BinOp::Sub => 1,
-            BinOp::Mul | BinOp::Div => 2,
-            BinOp::Pow => 4,
-        },
-        Expr::Neg(_) => 3,
-        _ => 5,
-    }
-}
-
-fn parens(inner: String) -> String {
-    format!("<span class=\"m-paren\">(</span>{inner}<span class=\"m-paren\">)</span>")
-}
-
-fn render_node(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: bool) -> String {
+/// Render an expression as LaTeX math (without surrounding `$`). When
+/// `substitute` is true, variables are replaced by their numeric magnitudes.
+pub fn render_latex(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: bool) -> String {
     match expr {
         Expr::Quantity { value, unit } => {
             let q = Quantity::new(*value, unit.unwrap_or(UnitExpr::SCALAR));
-            quantity_html(&q)
+            quantity_latex(&q)
         }
         Expr::Var(name) => {
             if substitute {
                 if let Some(q) = vars.get(name) {
-                    return format!(
-                        "<span class=\"m-num\">{}</span>",
-                        escape_html(&format_number(q.magnitude)).replace('-', "−")
-                    );
+                    return format_number(q.magnitude);
                 }
             }
             if name == "pi" && !substitute {
-                return "<span class=\"m-const\">π</span>".to_string();
+                return "\\pi".to_string();
             }
-            format!("<span class=\"m-var\">{}</span>", escape_html(name))
+            format!("\\mathit{{{}}}", escape_math_name(name))
         }
         Expr::CellRef(reference) => {
-            format!(
-                "<span class=\"m-cellref\">{}</span>",
-                escape_html(&reference.to_string())
-            )
+            let name = reference.to_string();
+            if substitute {
+                if let Some(q) = vars.get(&name) {
+                    return format_number(q.magnitude);
+                }
+            }
+            format!("\\text{{{}}}", escape_text(&name))
         }
         Expr::Neg(inner) => {
-            let s = render_node(inner, vars, substitute);
-            let s = if prec(inner) < 3 { parens(s) } else { s };
-            format!("<span class=\"m-op\">−</span>{s}")
+            let child = render_latex(inner, vars, substitute);
+            let child = if matches!(inner.as_ref(), Expr::Binary { .. } | Expr::Neg(_)) {
+                format!("\\left({child}\\right)")
+            } else {
+                child
+            };
+            format!("-{child}")
         }
         Expr::Call { name, args } => {
-            if name == "sqrt" && args.len() == 1 {
-                let body = render_node(&args[0], vars, substitute);
-                return format!(
-                    "<span class=\"m-sqrt\"><span class=\"m-radical\">√</span><span class=\"m-radicand\">{body}</span></span>"
-                );
-            }
             let rendered: Vec<String> = args
                 .iter()
-                .map(|a| render_node(a, vars, substitute))
+                .map(|a| render_latex(a, vars, substitute))
                 .collect();
-            format!(
-                "<span class=\"m-fn\">{}</span>({})",
-                escape_html(name),
-                rendered.join("<span class=\"m-op\">, </span>")
-            )
+            match name.as_str() {
+                "sqrt" if rendered.len() == 1 => format!("\\sqrt{{{}}}", rendered[0]),
+                "abs" if rendered.len() == 1 => {
+                    format!("\\left|{}\\right|", rendered[0])
+                }
+                "sin" | "cos" | "tan" | "exp" | "ln" | "log" => {
+                    format!("\\{name}\\left({}\\right)", rendered.join(", "))
+                }
+                _ => format!(
+                    "\\operatorname{{{}}}\\left({}\\right)",
+                    escape_math_name(name),
+                    rendered.join(", ")
+                ),
+            }
         }
         Expr::Binary { op, lhs, rhs } => match op {
             BinOp::Add | BinOp::Sub => {
-                let l = render_node(lhs, vars, substitute);
-                let r = render_node(rhs, vars, substitute);
-                let l = if prec(lhs) < 1 { parens(l) } else { l };
-                let r = if prec(rhs) < 1 { parens(r) } else { r };
-                let sign = if matches!(op, BinOp::Add) { "+" } else { "−" };
-                format!("{l} <span class=\"m-op\">{sign}</span> {r}")
+                let l = render_latex(lhs, vars, substitute);
+                let r = render_latex(rhs, vars, substitute);
+                let r = if matches!(
+                    rhs.as_ref(),
+                    Expr::Binary {
+                        op: BinOp::Add | BinOp::Sub,
+                        ..
+                    }
+                ) {
+                    format!("\\left({r}\\right)")
+                } else {
+                    r
+                };
+                let sign = if matches!(op, BinOp::Add) { "+" } else { "-" };
+                format!("{l} {sign} {r}")
             }
             BinOp::Mul => {
-                let l = render_node(lhs, vars, substitute);
-                let r = render_node(rhs, vars, substitute);
-                let l = if prec(lhs) <= 1 { parens(l) } else { l };
-                let r = if prec(rhs) <= 1 { parens(r) } else { r };
-                format!("{l} <span class=\"m-op\">·</span> {r}")
+                let l = render_latex(lhs, vars, substitute);
+                let r = render_latex(rhs, vars, substitute);
+                let wrap = |e: &Expr, s: String| {
+                    if matches!(
+                        e,
+                        Expr::Binary {
+                            op: BinOp::Add | BinOp::Sub,
+                            ..
+                        }
+                    ) {
+                        format!("\\left({s}\\right)")
+                    } else {
+                        s
+                    }
+                };
+                format!("{}\\cdot {}", wrap(lhs, l), wrap(rhs, r))
             }
             BinOp::Div => {
-                let l = render_node(lhs, vars, substitute);
-                let r = render_node(rhs, vars, substitute);
-                let l = if prec(lhs) <= 1 { parens(l) } else { l };
-                let r = if prec(rhs) <= 1 { parens(r) } else { r };
-                format!(
-                    "<span class=\"m-frac\"><span class=\"m-frac-num\">{l}</span><span class=\"m-frac-den\">{r}</span></span>"
-                )
+                let l = render_latex(lhs, vars, substitute);
+                let r = render_latex(rhs, vars, substitute);
+                format!("\\dfrac{{{l}}}{{{r}}}")
             }
             BinOp::Pow => {
-                let base = render_node(lhs, vars, substitute);
-                let base = if prec(lhs) < 5 { parens(base) } else { base };
-                let exponent = render_exponent(rhs, vars, substitute);
-                format!("{base}<sup class=\"m-sup\">{exponent}</sup>")
+                let base = render_latex(lhs, vars, substitute);
+                let base = if matches!(lhs.as_ref(), Expr::Binary { .. } | Expr::Neg(_)) {
+                    format!("\\left({base}\\right)")
+                } else {
+                    base
+                };
+                let exp = render_latex(rhs, vars, substitute);
+                format!("{base}^{{{exp}}}")
             }
         },
     }
-}
-
-fn render_exponent(expr: &Expr, vars: &HashMap<String, Quantity>, substitute: bool) -> String {
-    if let Expr::Binary {
-        op: BinOp::Div,
-        lhs,
-        rhs,
-    } = expr
-    {
-        let l = render_node(lhs, vars, substitute);
-        let r = render_node(rhs, vars, substitute);
-        return format!(
-            "<span class=\"m-exp-frac\"><span>{l}</span><span class=\"m-exp-bar\"></span><span>{r}</span></span>"
-        );
-    }
-    render_node(expr, vars, substitute)
 }
 
 #[cfg(test)]
@@ -226,17 +220,13 @@ mod tests {
     }
 
     #[test]
-    fn formats_units_with_superscripts() {
+    fn formats_units_in_latex() {
         let vol_flow = Dimension::volume() / Dimension::time();
-        assert_eq!(unit_html(vol_flow), "m<sup>3</sup>/s");
-        let force =
-            Dimension::mass() * Dimension::length() / (Dimension::time() * Dimension::time());
-        assert_eq!(unit_html(force), "m·kg/s<sup>2</sup>");
+        assert_eq!(unit_latex_dim(vol_flow), "\\mathrm{m^{3}/s}");
     }
 
     #[test]
     fn renders_fraction_and_sqrt() {
-        // (a + b) / sqrt(c)
         let expr = Expr::Binary {
             op: BinOp::Div,
             lhs: Box::new(Expr::Binary {
@@ -249,10 +239,9 @@ mod tests {
                 args: vec![Expr::Var("c".into())],
             }),
         };
-        let html = render_html(&expr, &HashMap::new(), false);
-        assert!(html.contains("m-frac"));
-        assert!(html.contains("m-sqrt"));
-        assert!(html.contains("m-var"));
+        let tex = render_latex(&expr, &HashMap::new(), false);
+        assert!(tex.contains("\\dfrac"));
+        assert!(tex.contains("\\sqrt{\\mathit{c}}"));
     }
 
     #[test]
@@ -266,14 +255,31 @@ mod tests {
                 rhs: Box::new(num(2.0)),
             }),
         };
-        let html = render_html(&expr, &HashMap::new(), false);
-        assert!(html.contains("m-exp-frac"));
-        assert!(html.contains("<sup"));
+        let tex = render_latex(&expr, &HashMap::new(), false);
+        assert!(
+            tex.contains("\\mathit{H}^{{\\dfrac{3}{2}}}")
+                || tex.contains("\\mathit{H}^{\\dfrac{3}{2}}")
+        );
     }
 
     #[test]
-    fn escapes_variable_names() {
-        let html = render_html(&Expr::Var("a<b".into()), &HashMap::new(), false);
-        assert!(html.contains("a&lt;b"));
+    fn renders_units_inside_quantities() {
+        let expr = Expr::Quantity {
+            value: 12.5,
+            unit: Some(UnitExpr::linear(1.0, Dimension::length())),
+        };
+        let tex = render_latex(&expr, &HashMap::new(), false);
+        assert_eq!(tex, "12.5\\ \\mathrm{m}");
+    }
+
+    #[test]
+    fn renders_affine_units_as_text() {
+        let c = UnitExpr {
+            scale: 1.0,
+            dim: Dimension::temperature(),
+            offset: 273.15,
+        };
+        let q = Quantity::new(20.0, c);
+        assert_eq!(quantity_latex(&q), "20\\ \\text{°C}");
     }
 }

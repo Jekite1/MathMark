@@ -80,7 +80,7 @@ pub struct Column {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
     Empty,
-    Literal(f64),
+    Literal { value: f64, span: Span },
     Formula { expr: Expr, span: Span },
 }
 
@@ -138,8 +138,8 @@ pub struct GeneratedColumn {
 /// A block in a document, in source order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
-    Heading { level: u8, text: String },
-    Paragraph(String),
+    Heading { level: u8, text: String, span: Span },
+    Paragraph { text: String, span: Span },
     Definition(Definition),
     Table(Table),
     GeneratedTable(GeneratedTable),

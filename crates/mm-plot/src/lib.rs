@@ -295,7 +295,7 @@ mod tests {
                 ],
             ],
             header_levels: vec![],
-            spans: vec![],
+            spans: vec![vec![None, None], vec![None, None]],
         };
         let ev = Evaluator::new();
         let data = sample(&spec, &[], &ev, &[table]).unwrap();

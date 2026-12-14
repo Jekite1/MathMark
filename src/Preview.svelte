@@ -1,17 +1,27 @@
 <script lang="ts">
   import type { Projection } from "./types";
   import Table from "./Table.svelte";
+  import { tex, varTex } from "./math";
 
   let {
     projection,
     showSubstituted = true,
     onEditDefinition = () => {},
     onEditCell = () => {},
+    onEditText = () => {},
   }: {
     projection: Projection;
     showSubstituted?: boolean;
     onEditDefinition?: (start: number, end: number, name: string, x: number, y: number) => void;
-    onEditCell?: (start: number, end: number, label: string, x: number, y: number) => void;
+    onEditCell?: (
+      start: number,
+      end: number,
+      label: string,
+      formula: boolean,
+      x: number,
+      y: number,
+    ) => void;
+    onEditText?: (start: number, end: number, label: string, x: number, y: number) => void;
   } = $props();
 </script>
 
@@ -26,41 +36,70 @@
 
   {#each projection.blocks as block}
     {#if block.type === "heading"}
-      <svelte:element this={`h${block.level}`}>{block.text}</svelte:element>
+      {@const editable = block.end > block.start}
+      {#if editable}
+        <button
+          type="button"
+          class="text-block heading h{block.level}"
+          data-edit-trigger
+          title="Click to edit"
+          onclick={(e) =>
+            onEditText(block.start, block.end, "Heading", e.clientX, e.clientY)}
+        >
+          {block.text}
+        </button>
+      {:else}
+        <svelte:element this={`h${block.level}`}>{block.text}</svelte:element>
+      {/if}
     {:else if block.type === "paragraph"}
-      <p>{block.text}</p>
+      {@const editable = block.end > block.start}
+      {#if editable}
+        <button
+          type="button"
+          class="text-block para"
+          data-edit-trigger
+          title="Click to edit"
+          onclick={(e) =>
+            onEditText(block.start, block.end, "Paragraph", e.clientX, e.clientY)}
+        >
+          {block.text}
+        </button>
+      {:else}
+        <p>{block.text}</p>
+      {/if}
     {:else if block.type === "definition"}
       <button
         type="button"
         class="def"
+        data-edit-trigger
         title="Click to edit"
         onclick={(e) =>
           onEditDefinition(block.start, block.end, block.name, e.clientX, e.clientY)}
       >
         {#if block.formula !== null}
           <div class="def-line">
-            <span class="math def-name">{block.name}</span>
+            <span class="def-name">{@html varTex(block.name)}</span>
             <span class="eq">=</span>
-            <span class="math">{@html block.formula}</span>
+            <span class="math">{@html tex(block.formula)}</span>
           </div>
           {#if showSubstituted}
             <div class="def-line sub">
               <span class="eq">=</span>
-              <span class="math">{@html block.substituted ?? ""}</span>
+              <span class="math">{@html tex(block.substituted ?? "")}</span>
             </div>
           {/if}
           <div class="def-line res">
             <span class="eq">=</span>
-            <span class="math result">{@html block.value_html}</span>
+            <span class="math result">{@html tex(block.value_latex)}</span>
           </div>
           {#if block.deps.length > 0}
             <div class="def-deps">uses {block.deps.join(", ")}</div>
           {/if}
         {:else}
           <div class="def-line">
-            <span class="math def-name">{block.name}</span>
+            <span class="def-name">{@html varTex(block.name)}</span>
             <span class="eq">=</span>
-            <span class="math result">{@html block.value_html}</span>
+            <span class="math result">{@html tex(block.value_latex)}</span>
           </div>
         {/if}
       </button>
@@ -74,10 +113,12 @@
 
 <style>
   .preview {
-    padding: 1rem 1.5rem;
+    padding: 1.25rem 1.75rem;
     overflow: auto;
     font-family: var(--output-font);
     font-size: var(--output-size);
+    line-height: 1.55;
+    color: var(--text, #1a1a1a);
   }
   :global(h1) {
     font-size: 1.55em;
@@ -93,13 +134,49 @@
   }
   p {
     margin: 0.4rem 0;
-    color: #444;
+    color: var(--muted, #444);
+  }
+  .text-block {
+    all: unset;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    cursor: text;
+    border-radius: 5px;
+    margin: 0.25rem 0;
+    padding: 2px 6px;
+    color: inherit;
+    text-align: left;
+    transition: background 0.12s;
+  }
+  .text-block:hover {
+    background: var(--hover-soft, #f3f6ff);
+    outline: 1px dashed var(--border, #cbd5e1);
+  }
+  .text-block.heading {
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .text-block.heading.h1 {
+    font-size: 1.55em;
+    margin: 0.9rem 0 0.4rem;
+  }
+  .text-block.heading.h2 {
+    font-size: 1.2em;
+    margin: 0.8rem 0 0.3rem;
+  }
+  .text-block.heading.h3 {
+    font-size: 1.05em;
+    margin: 0.7rem 0 0.25rem;
+  }
+  .text-block.para {
+    color: var(--muted, #444);
   }
   .def {
     font-family: inherit;
-    margin: 0.5rem 0;
+    margin: 0.45rem 0;
     padding: 6px 10px;
-    border-radius: 6px;
+    border-radius: 7px;
     border: 1px solid transparent;
     background: none;
     font-size: inherit;
@@ -113,23 +190,37 @@
       border-color 0.12s;
   }
   .def:hover {
-    background: #f5f7ff;
-    border-color: #dbe3fb;
+    background: var(--hover-soft, #f5f7ff);
+    border-color: var(--border, #dbe3fb);
   }
   .def .eq {
     margin: 0 0.55em;
-    color: #9aa0aa;
+    color: var(--muted, #9aa0aa);
     font-family: ui-monospace, monospace;
     font-size: 0.9em;
+    align-self: center;
   }
   .def-line {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
-    min-height: 1.7em;
+    flex-wrap: wrap;
+    min-height: 1.65em;
   }
   .def-name {
     font-style: italic;
+    font-size: 1.04em;
+  }
+  .def-line .math :global(.katex) {
+    font-size: 1.06em;
+  }
+  .def-line.sub {
+    opacity: 0.58;
+  }
+  .def-line.res {
+    font-weight: 600;
+  }
+  .def-line .result :global(.katex) {
+    color: var(--result-color, #0b5e2e);
   }
   .def-deps {
     font-size: 0.72em;
@@ -137,104 +228,6 @@
     font-family: ui-monospace, monospace;
     padding-left: 0.2em;
     margin-top: 1px;
-  }
-  .def-line.sub {
-    opacity: 0.62;
-  }
-  .def-line.res {
-    font-weight: 600;
-  }
-  .def-line .result :global(.m-val) {
-    color: #0b5e2e;
-  }
-  .def-line .result :global(.m-unit) {
-    color: #2f6f4f;
-  }
-  /* ---- Typeset math ---- */
-  :global(.math) {
-    font-family: var(--output-font);
-    line-height: 1.45;
-  }
-  :global(.math .m-var),
-  :global(.math .m-const) {
-    font-style: italic;
-  }
-  :global(.math .m-fn) {
-    font-style: normal;
-  }
-  :global(.math .m-op) {
-    padding: 0 0.1em;
-    color: #555;
-  }
-  :global(.math .m-unit) {
-    font-style: normal;
-  }
-  :global(.math .m-val),
-  :global(.math .m-num) {
-    font-variant-numeric: tabular-nums;
-  }
-  :global(.math .m-cellref) {
-    font-variant: small-caps;
-    color: #9a4b00;
-  }
-  :global(.math sup.m-sup) {
-    font-size: 0.68em;
-    line-height: 0;
-    vertical-align: super;
-    margin-left: 0.04em;
-  }
-  :global(.math .m-frac) {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    vertical-align: middle;
-    margin: 0 0.18em;
-    line-height: 1.12;
-    font-size: 0.94em;
-  }
-  :global(.math .m-frac-num) {
-    display: block;
-    padding: 0 0.3em 0.08em;
-    border-bottom: 1.3px solid currentColor;
-  }
-  :global(.math .m-frac-den) {
-    display: block;
-    padding: 0.08em 0.3em 0;
-  }
-  :global(.math .m-sqrt) {
-    display: inline-flex;
-    align-items: stretch;
-    vertical-align: middle;
-    margin: 0 0.08em;
-  }
-  :global(.math .m-radical) {
-    font-size: 1.22em;
-    line-height: 1;
-    align-self: flex-end;
-    padding-right: 0.02em;
-  }
-  :global(.math .m-radicand) {
-    display: inline-block;
-    border-top: 1.3px solid currentColor;
-    padding: 0.06em 0.28em 0 0.18em;
-    margin-top: 0.16em;
-    line-height: 1.12;
-  }
-  :global(.math .m-exp-frac) {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    vertical-align: middle;
-    line-height: 1;
-    font-size: 0.8em;
-  }
-  :global(.math .m-exp-bar) {
-    display: block;
-    width: 100%;
-    min-width: 1em;
-    height: 1px;
-    background: currentColor;
-    margin: 1px 0;
   }
   .diagnostics {
     border: 1px solid #f0c0c0;

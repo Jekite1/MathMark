@@ -7,11 +7,14 @@ core.
 
 ## Status
 
-Working desktop app (Tauri + Svelte) and CLI core: live editor with pills,
-typeset math preview, unit-aware formulas, generated and explicit tables,
-table-backed and expression plots, settings, and HTML / Typst / LaTeX / SVG
-export. Reactive dependency graph (DAG) evaluation with cycle diagnostics and
-affine temperature units (°C / °F).
+Working desktop app (Tauri + Svelte) and CLI core: live editor with logical
+token pills, smart backtick pairing, KaTeX math preview, click-to-edit text,
+formulas and table cells, a mini-spreadsheet table builder, and find bar.
+Settings persist themes, fonts, pill styles and cursor animation; the native
+menu exposes views, zoom and theme. Unit-aware formulas, generated and explicit
+tables, table-backed and expression plots, formula library with favorites and
+custom snippets, and HTML / Typst / LaTeX / SVG export. Reactive dependency
+graph (DAG) evaluation with cycle diagnostics and affine temperature units.
 
 ## Build & test
 
