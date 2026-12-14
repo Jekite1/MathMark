@@ -10,7 +10,7 @@ use mm_eval::Evaluator;
 use mm_export::svg;
 use mm_parser::parse_document;
 use mm_plot::sample;
-use mm_table::{evaluate, EvaluatedTable};
+use mm_table::{evaluate, evaluate_generated, EvaluatedTable};
 use mm_text::Buffer;
 use mm_util::SourceId;
 
@@ -87,6 +87,11 @@ fn cmd_table(path: PathBuf) -> Result<(), CliError> {
     for table in &doc.tables {
         let evaluated =
             evaluate(table, &ev).map_err(|e| CliError::Message(format!("table error: {e}")))?;
+        print_table(&evaluated);
+    }
+    for table in &doc.generated_tables {
+        let evaluated = evaluate_generated(table, &ev)
+            .map_err(|e| CliError::Message(format!("table error: {e}")))?;
         print_table(&evaluated);
     }
     Ok(())

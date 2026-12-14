@@ -4,7 +4,10 @@
 //! (with `@col` and `A2` cell references). Headings, prose, fenced blocks and
 //! `@plot`/`@table` directives are recognized and skipped for now.
 
-use mm_ast::{BinOp, Cell, Column, ColumnRef, Definition, Document, Expr, PlotSpec, Table};
+use mm_ast::{
+    BinOp, Cell, Column, ColumnRef, Definition, Document, Expr, GeneratedColumn, GeneratedTable,
+    PlotSpec, Table,
+};
 use mm_lexer::{lex, Token, TokenKind};
 use mm_units::{UnitExpr, UnitRegistry};
 use mm_util::{SourceId, Span};
@@ -75,6 +78,23 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
             }
             offset += line_len;
             i += 1;
+            continue;
+        }
+
+        // Generated table directive: `@table(...) { ... }` (possibly multi-line).
+        if let Some(rest) = trimmed.strip_prefix("@table") {
+            let mut directive = rest.trim().to_string();
+            let mut j = i + 1;
+            while j < lines.len() && !directive.contains('}') {
+                directive.push(' ');
+                directive.push_str(lines[j].trim_end_matches(['\r', '\n']).trim());
+                j += 1;
+            }
+            doc.generated_tables.push(parse_generated_table_directive(
+                &registry, &directive, offset,
+            )?);
+            offset += lines[i..j].iter().map(|l| l.len()).sum::<usize>();
+            i = j;
             continue;
         }
 
@@ -260,6 +280,77 @@ fn parse_data_cell(registry: &UnitRegistry, cell: &str, offset: usize) -> Result
     Ok(Cell::Empty)
 }
 
+fn parse_generated_table_directive(
+    registry: &UnitRegistry,
+    text: &str,
+    base: usize,
+) -> Result<GeneratedTable, ParseError> {
+    let tokens = lex(text, base);
+    let mut parser = Parser::new(tokens, registry);
+    parser.expect(TokenKind::LParen, "expected '(' in @table")?;
+
+    let first = parser.expect_ident("expected a table name or independent variable")?;
+    let (name, independent) = if parser.peek_is(&TokenKind::Comma) {
+        parser.bump();
+        let ind = parser.expect_ident("expected an independent variable")?;
+        (Some(first), ind)
+    } else {
+        (None, first)
+    };
+
+    parser.expect(TokenKind::Eq, "expected '=' in @table range")?;
+    let start = parser.parse_number()?;
+    parser.expect(TokenKind::Range, "expected '..' in @table range")?;
+    let end = parser.parse_number()?;
+    let unit = if parser.at_unit_start() {
+        Some(parser.parse_unit_expr()?)
+    } else {
+        None
+    };
+    let step = if parser.peek_ident_is("step") {
+        parser.bump();
+        Some(parser.parse_number()?)
+    } else {
+        None
+    };
+    parser.expect(TokenKind::RParen, "expected ')' in @table")?;
+    parser.expect(TokenKind::LBrace, "expected '{' with table columns")?;
+
+    let mut columns = Vec::new();
+    loop {
+        let col_name = parser.expect_ident("expected a column name")?;
+        parser.expect(TokenKind::Eq, "expected '=' after column name")?;
+        let formula = parser.parse_expr()?;
+        let target_unit = if parser.peek_is(&TokenKind::Arrow) {
+            parser.bump();
+            Some(parser.parse_unit_expr()?)
+        } else {
+            None
+        };
+        columns.push(GeneratedColumn {
+            name: col_name,
+            formula,
+            target_unit,
+        });
+        // Columns are separated by a comma or a newline (whitespace).
+        if parser.peek_is(&TokenKind::Comma) {
+            parser.bump();
+        } else if parser.peek_is(&TokenKind::RBrace) {
+            break;
+        }
+    }
+    parser.expect(TokenKind::RBrace, "expected '}' to close @table")?;
+
+    Ok(GeneratedTable {
+        name,
+        independent,
+        range: (start, end),
+        step,
+        unit,
+        columns,
+    })
+}
+
 fn split_cell_ref(text: &str) -> (String, u32) {
     let digit_pos = text
         .find(|c: char| c.is_ascii_digit())
@@ -330,6 +421,13 @@ impl<'a> Parser<'a> {
                 Ok(name)
             }
             _ => Err(self.error(message)),
+        }
+    }
+
+    fn peek_ident_is(&self, name: &str) -> bool {
+        match self.peek_kind() {
+            Some(TokenKind::Ident(s)) => s.as_str() == name,
+            _ => false,
         }
     }
 

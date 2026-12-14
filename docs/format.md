@@ -50,12 +50,29 @@ A column's unit applies to its literal cells. Cells evaluate top-to-bottom,
 left-to-right, so a formula may reference earlier columns in the same row and
 any cell in earlier rows.
 
+## Generated tables
+
+A `@table` directive generates a table by sweeping an independent variable and
+computing every column formula at each step — no autofill, no manual transpose:
+
+```markdown
+@table(q_h, H = 0..3 m step 0.5) {
+  Q = mu * b * sqrt(2 * g) * H^(3/2) -> m^3/s
+  v = mu * sqrt(2 * g) * H^(1/2) -> m/s
+}
+```
+
+- `name` (optional) before the first `,` names the table (for `@plot(table=...)`).
+- `var = start..end [unit] [step step]` defines the sweep; `step` defaults to
+  `(end - start) / 10`.
+- Columns are `name = expression [-> unit]`, separated by commas or newlines.
+
 ## Roadmap (structured blocks)
 
 For constructs that outgrow plain Markdown, the format will use fenced blocks
-and directives (still valid Markdown, ignored by other renderers):
+(still valid Markdown, ignored by other renderers):
 
-- `@plot(Q(H), H = 0..3 m)` — one-line plot directive.
+- `@plot(Q(H), H = 0..3 m)` — one-line plot directive (implemented).
 - ```` ```plot ```` — declarative plot block.
 - ```` ```calc ```` — block of definitions/statements.
-- `@table` / ```` ```table ```` — generated tables from a range.
+- ```` ```table ```` — multi-line generated table block.

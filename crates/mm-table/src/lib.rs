@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use mm_ast::{Cell, Column, ColumnRef, Table};
+use mm_ast::{Cell, Column, ColumnRef, GeneratedTable, Table};
 use mm_eval::{EvalError, Evaluator};
-use mm_units::Quantity;
+use mm_units::{Quantity, UnitExpr};
 
 /// A table with every cell evaluated to a quantity (or empty).
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +51,45 @@ pub fn evaluate(table: &Table, ev: &Evaluator) -> Result<EvaluatedTable, EvalErr
     })
 }
 
+/// Evaluate a generated table: sample `independent` across `range` and compute
+/// every column formula per step.
+pub fn evaluate_generated(
+    table: &GeneratedTable,
+    vars: &Evaluator,
+) -> Result<EvaluatedTable, EvalError> {
+    let unit = table.unit.unwrap_or(UnitExpr::SCALAR);
+    let (start, end) = table.range;
+    let step = table.step.unwrap_or((end - start) / 10.0);
+    let n = ((end - start) / step).round() as usize + 1;
+
+    let columns: Vec<Column> = table
+        .columns
+        .iter()
+        .map(|c| Column {
+            name: c.name.clone(),
+            unit: c.target_unit,
+        })
+        .collect();
+
+    let mut rows = Vec::with_capacity(n);
+    for i in 0..n {
+        let x = start + i as f64 * step;
+        let x_q = Quantity::new(x, unit);
+        let mut row = Vec::with_capacity(table.columns.len());
+        for col in &table.columns {
+            let q = vars.eval_override(&col.formula, &table.independent, x_q)?;
+            let q = match col.target_unit {
+                Some(target) => q.convert_to(target).map_err(EvalError::Unit)?,
+                None => q,
+            };
+            row.push(Some(q));
+        }
+        rows.push(row);
+    }
+
+    Ok(EvaluatedTable { columns, rows })
+}
+
 fn apply_column_unit(value: f64, column: &Column) -> Quantity {
     match column.unit {
         Some(unit) => Quantity::new(value, unit),
@@ -94,7 +133,7 @@ fn col_index(letters: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mm_ast::{BinOp, Cell, Column, ColumnRef, Expr, Table};
+    use mm_ast::{BinOp, Cell, Column, ColumnRef, Expr, GeneratedColumn, GeneratedTable, Table};
     use mm_units::{Dimension, UnitExpr};
 
     fn length() -> Option<UnitExpr> {
@@ -117,6 +156,32 @@ mod tests {
         assert_eq!(col_index("B"), 1);
         assert_eq!(col_index("Z"), 25);
         assert_eq!(col_index("AA"), 26);
+    }
+
+    #[test]
+    fn evaluates_generated_table_sweep() {
+        let table = GeneratedTable {
+            name: None,
+            independent: "x".into(),
+            range: (0.0, 1.0),
+            step: Some(0.5),
+            unit: None,
+            columns: vec![GeneratedColumn {
+                name: "sq".into(),
+                formula: Expr::Binary {
+                    op: BinOp::Pow,
+                    lhs: Box::new(Expr::Var("x".into())),
+                    rhs: Box::new(scalar(2.0)),
+                },
+                target_unit: None,
+            }],
+        };
+        let ev = Evaluator::new();
+        let result = evaluate_generated(&table, &ev).unwrap();
+        assert_eq!(result.rows.len(), 3); // x = 0, 0.5, 1
+        assert_eq!(result.rows[0][0].unwrap().magnitude, 0.0);
+        assert_eq!(result.rows[1][0].unwrap().magnitude, 0.25);
+        assert_eq!(result.rows[2][0].unwrap().magnitude, 1.0);
     }
 
     #[test]

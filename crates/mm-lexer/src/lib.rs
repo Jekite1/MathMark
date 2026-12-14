@@ -22,6 +22,8 @@ pub enum TokenKind {
     LParen,
     RParen,
     Comma,
+    LBrace,
+    RBrace,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -128,6 +130,8 @@ pub fn lex(input: &str, base: usize) -> Vec<Token> {
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,
             ',' => TokenKind::Comma,
+            '{' => TokenKind::LBrace,
+            '}' => TokenKind::RBrace,
             _ => {
                 // Unknown character: skip for now (diagnostics come later).
                 i += 1;

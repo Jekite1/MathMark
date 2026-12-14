@@ -94,10 +94,29 @@ pub struct PlotSpec {
     pub unit: Option<UnitExpr>,
 }
 
+/// A generated table: `@table(name, var = start..end [step step] [unit]) { ... }`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GeneratedTable {
+    pub name: Option<String>,
+    pub independent: String,
+    pub range: (f64, f64),
+    pub step: Option<f64>,
+    pub unit: Option<UnitExpr>,
+    pub columns: Vec<GeneratedColumn>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GeneratedColumn {
+    pub name: String,
+    pub formula: Expr,
+    pub target_unit: Option<UnitExpr>,
+}
+
 /// The document: definitions, tables and plots in source order.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Document {
     pub definitions: Vec<Definition>,
     pub tables: Vec<Table>,
+    pub generated_tables: Vec<GeneratedTable>,
     pub plots: Vec<PlotSpec>,
 }
