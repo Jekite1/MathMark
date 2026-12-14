@@ -13,6 +13,7 @@ members = [
     "crates/mm-plot",
     "crates/mm-export",
     "crates/mm-cli",
+    "src-tauri",
 ]
 
 [workspace.package]
