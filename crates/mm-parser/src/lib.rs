@@ -212,7 +212,9 @@ fn parse_definition_text(
         return Ok(None);
     }
     let mut parser = Parser::new(tokens, registry);
-    Ok(Some(parser.parse_definition()?))
+    let mut def = parser.parse_definition()?;
+    def.span = Span::new(SourceId(0), base as u32, (base + text.len()) as u32);
+    Ok(Some(def))
 }
 
 fn parse_expr_str(registry: &UnitRegistry, text: &str, base: usize) -> Result<Expr, ParseError> {
@@ -670,6 +672,7 @@ impl<'a> Parser<'a> {
             name,
             value,
             target_unit,
+            span: Span::new(SourceId(0), 0, 0),
         })
     }
 

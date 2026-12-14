@@ -2,7 +2,13 @@
   import type { Projection } from "./types";
   import Table from "./Table.svelte";
 
-  let { projection }: { projection: Projection } = $props();
+  let {
+    projection,
+    onEditDefinition = () => {},
+  }: {
+    projection: Projection;
+    onEditDefinition?: (start: number, end: number, name: string, x: number, y: number) => void;
+  } = $props();
 </script>
 
 <div class="preview">
@@ -20,9 +26,15 @@
     {:else if block.type === "paragraph"}
       <p>{block.text}</p>
     {:else if block.type === "definition"}
-      <div class="def">
+      <button
+        type="button"
+        class="def"
+        title="Click to edit"
+        onclick={(e) =>
+          onEditDefinition(block.start, block.end, block.name, e.clientX, e.clientY)}
+      >
         <code>{block.name}</code><span class="eq">=</span>{block.value}
-      </div>
+      </button>
     {:else if block.type === "table"}
       <Table table={block.table} />
     {:else if block.type === "plot"}
@@ -55,6 +67,15 @@
   .def {
     font-family: ui-monospace, monospace;
     margin: 0.35rem 0;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: none;
+    background: none;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .def:hover {
+    background: #f0f4ff;
   }
   .def .eq {
     margin: 0 0.5rem;

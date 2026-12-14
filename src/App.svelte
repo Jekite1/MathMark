@@ -17,9 +17,9 @@
     { id: "sheet", label: "Sheet" },
   ];
 
-  let mode: Mode = "split";
+  let mode = $state<Mode>("split");
 
-  let source = `# Weir discharge
+  let source = $state(`# Weir discharge
 
 \`b = 12.5 m\`
 \`H = 2.4 m\`
@@ -39,15 +39,15 @@
 
 ## Plot
 
-@plot(Q(H), H = 0..3 m)`;
+@plot(Q(H), H = 0..3 m)`);
 
-  let currentPath: string | null = null;
+  let currentPath = $state<string | null>(null);
 
-  let projection: Projection = {
+  let projection = $state<Projection>({
     blocks: [],
     diagnostics: [],
     pills: [],
-  };
+  });
 
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -92,6 +92,34 @@
       currentPath = path;
     } catch (e) {
       console.error(e);
+    }
+  }
+
+  let editing = $state<{
+    start: number;
+    end: number;
+    name: string;
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  function onEditDefinition(
+    start: number,
+    end: number,
+    name: string,
+    x: number,
+    y: number,
+  ) {
+    editing = { start, end, name, text: source.slice(start, end), x, y };
+  }
+
+  function applyEdit() {
+    if (editing) {
+      source =
+        source.slice(0, editing.start) + editing.text + source.slice(editing.end);
+      editing = null;
+      compute();
     }
   }
 
@@ -140,10 +168,21 @@
     {/if}
     {#if mode !== "source"}
       <div class="pane right">
-        <Preview {projection} />
+        <Preview {projection} {onEditDefinition} />
       </div>
     {/if}
   </div>
+
+  {#if editing}
+    <div class="popover" style={`left:${editing.x}px;top:${editing.y}px`}>
+      <div class="pop-title">Edit <code>{editing.name}</code></div>
+      <textarea bind:value={editing.text} rows={3}></textarea>
+      <div class="pop-actions">
+        <button onclick={applyEdit}>Apply</button>
+        <button onclick={() => (editing = null)}>Cancel</button>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -223,5 +262,36 @@
   }
   .pane.right {
     overflow: auto;
+  }
+  .popover {
+    position: fixed;
+    z-index: 200;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+    padding: 10px;
+    min-width: 260px;
+  }
+  .pop-title {
+    font-size: 13px;
+    margin-bottom: 6px;
+    color: #555;
+  }
+  .popover textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    padding: 6px;
+    resize: vertical;
+  }
+  .pop-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+    margin-top: 8px;
   }
 </style>

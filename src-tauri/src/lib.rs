@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::Emitter;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use mm_ast::{Block, Definition};
 use mm_eval::Evaluator;
@@ -24,11 +24,25 @@ struct Projection {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum BlockItem {
-    Heading { level: u8, text: String },
-    Paragraph { text: String },
-    Definition { name: String, value: String },
-    Table { table: TableItem },
-    Plot { svg: String },
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Paragraph {
+        text: String,
+    },
+    Definition {
+        name: String,
+        value: String,
+        start: usize,
+        end: usize,
+    },
+    Table {
+        table: TableItem,
+    },
+    Plot {
+        svg: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -117,6 +131,8 @@ fn compute(source: String) -> Projection {
                     blocks.push(BlockItem::Definition {
                         name: def.name.clone(),
                         value: value.clone(),
+                        start: char_offset(&source, def.span.start as usize),
+                        end: char_offset(&source, def.span.end as usize),
                     });
                 }
             }

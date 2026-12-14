@@ -1901,6 +1901,7 @@ name = "mm-ast"
 version = "0.1.0"
 dependencies = [
  "mm-units",
+ "mm-util",
 ]
 
 [[package]]

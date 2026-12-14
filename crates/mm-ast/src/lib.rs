@@ -6,6 +6,7 @@
 use std::fmt;
 
 use mm_units::UnitExpr;
+use mm_util::Span;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -59,6 +60,8 @@ pub struct Definition {
     pub name: String,
     pub value: Expr,
     pub target_unit: Option<UnitExpr>,
+    /// Byte span of the definition in its source.
+    pub span: Span,
 }
 
 /// A markdown table: columns with optional units and data rows of cells.

@@ -8,3 +8,4 @@ description = "Syntax tree types for the document and formula language."
 
 [dependencies]
 mm-units = { workspace = true }
+mm-util = { workspace = true }
