@@ -1,0 +1,270 @@
+<script lang="ts">
+  import {
+    FONT_OPTIONS,
+    type AppSettings,
+  } from "./settings";
+
+  let {
+    settings = $bindable(),
+    onReset = () => {},
+    onClose = () => {},
+  }: {
+    settings: AppSettings;
+    onReset?: () => void;
+    onClose?: () => void;
+  } = $props();
+</script>
+
+<div
+  class="backdrop"
+  role="presentation"
+  onclick={onClose}
+>
+  <div
+    class="dialog"
+    role="dialog"
+    aria-label="Settings"
+    aria-modal="true"
+    tabindex="-1"
+    onclick={(e) => e.stopPropagation()}
+    onkeydown={() => {}}
+  >
+    <header class="head">
+      <h2>Settings</h2>
+      <button type="button" class="close" title="Close" onclick={onClose}>✕</button>
+    </header>
+
+    <div class="body">
+      <section>
+        <h3>Output</h3>
+        <label class="field">
+          <span>Font family</span>
+          <select bind:value={settings.outputFont}>
+            {#each FONT_OPTIONS as font}
+              <option value={font.value}>{font.label}</option>
+            {/each}
+          </select>
+        </label>
+        <div
+          class="sample"
+          style={`font-family:${settings.outputFont};font-size:${settings.outputFontSize}px`}
+        >
+          <span class="s-var">Q</span> = μ · b · √(2g) · H
+          <sup class="s-frac"><span>3</span><span class="bar"></span><span>2</span></sup>
+          = 79.26 m<sup>3</sup>/s
+        </div>
+        <label class="field range">
+          <span>Output font size</span>
+          <input
+            type="range"
+            min="11"
+            max="28"
+            step="1"
+            bind:value={settings.outputFontSize}
+          />
+          <span class="value">{settings.outputFontSize}px</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" bind:checked={settings.showSubstituted} />
+          <span>Show substituted formula before the result</span>
+        </label>
+      </section>
+
+      <section>
+        <h3>Editor</h3>
+        <label class="field range">
+          <span>Editor font size</span>
+          <input
+            type="range"
+            min="10"
+            max="24"
+            step="1"
+            bind:value={settings.editorFontSize}
+          />
+          <span class="value">{settings.editorFontSize}px</span>
+        </label>
+      </section>
+
+      <section>
+        <h3>About</h3>
+        <p class="about">
+          <strong>MathMark 0.1.0</strong> — engineering calculation notebook
+          with unit-aware formulas, tables and plots. Documents are plain
+          Git-friendly <code>.calc.md</code> files.
+        </p>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <button type="button" onclick={onReset}>Reset to defaults</button>
+      <button type="button" class="primary" onclick={onClose}>Done</button>
+    </footer>
+  </div>
+</div>
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 300;
+    background: rgba(15, 23, 42, 0.28);
+    backdrop-filter: blur(2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dialog {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 64px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    outline: none;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .head h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .close {
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-size: 15px;
+    color: #666;
+    padding: 4px 6px;
+    border-radius: 4px;
+  }
+  .close:hover {
+    background: #f0f0f0;
+  }
+  .body {
+    padding: 6px 18px 12px;
+    overflow: auto;
+  }
+  section {
+    padding: 12px 0;
+    border-bottom: 1px solid #f0f0f0;
+  }
+  section:last-child {
+    border-bottom: none;
+  }
+  h3 {
+    margin: 0 0 10px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #888;
+  }
+  .field {
+    display: grid;
+    grid-template-columns: 150px 1fr;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0;
+    font-size: 13px;
+  }
+  .field.range {
+    grid-template-columns: 150px 1fr 48px;
+  }
+  select {
+    font-size: 13px;
+    padding: 5px 8px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    background: #fff;
+  }
+  input[type="range"] {
+    width: 100%;
+  }
+  .value {
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    color: #666;
+    text-align: right;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    margin-top: 10px;
+  }
+  .sample {
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    background: #fafbff;
+    padding: 10px 12px;
+    margin: 10px 0 4px;
+    color: #1a1a1a;
+    white-space: nowrap;
+    overflow: auto;
+  }
+  .s-var {
+    font-style: italic;
+  }
+  .s-frac {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    vertical-align: middle;
+    font-size: 0.68em;
+    line-height: 1;
+  }
+  .s-frac .bar {
+    display: block;
+    width: 100%;
+    height: 1px;
+    background: currentColor;
+    margin: 1px 0;
+  }
+  .about {
+    margin: 0;
+    font-size: 13px;
+    color: #555;
+    line-height: 1.5;
+  }
+  .about code {
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    background: #f3f4f6;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid #e5e7eb;
+    background: #fafafa;
+  }
+  .foot button {
+    padding: 5px 14px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    background: #fff;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .foot button:hover {
+    background: #f0f0f0;
+  }
+  .foot .primary {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #fff;
+  }
+  .foot .primary:hover {
+    background: #1d4ed8;
+  }
+</style>

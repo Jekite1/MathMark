@@ -11,6 +11,7 @@ export type BlockItem =
       type: "definition";
       name: string;
       value: string;
+      value_html: string;
       formula: string | null;
       substituted: string | null;
       start: number;
@@ -23,6 +24,7 @@ export interface TableItem {
   columns: { name: string; unit: string | null }[];
   header_levels: HeaderGroup[][];
   rows: (string | null)[][];
+  rows_html: (string | null)[][];
   spans: ([number, number] | null)[][];
 }
 

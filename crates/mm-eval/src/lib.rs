@@ -6,6 +6,8 @@ use std::fmt;
 use mm_ast::{BinOp, ColumnRef, Definition, Expr};
 use mm_units::{format_number, Quantity, UnitError, UnitExpr};
 
+pub mod typeset;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvalError {
     UndefinedVariable(String),
@@ -289,6 +291,11 @@ impl Evaluator {
     /// Render an expression, optionally substituting variable magnitudes.
     pub fn render(&self, expr: &Expr, substitute: bool) -> String {
         render(expr, &self.vars, substitute)
+    }
+
+    /// Render an expression as styled HTML (fractions, radicals, superscripts).
+    pub fn render_html(&self, expr: &Expr, substitute: bool) -> String {
+        typeset::render_html(expr, &self.vars, substitute)
     }
 }
 

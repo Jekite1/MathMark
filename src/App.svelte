@@ -5,7 +5,14 @@
   import { open, save } from "@tauri-apps/plugin-dialog";
   import Editor from "./Editor.svelte";
   import Preview from "./Preview.svelte";
+  import SettingsPanel from "./SettingsPanel.svelte";
   import { SNIPPET_GROUPS } from "./snippets";
+  import {
+    DEFAULT_SETTINGS,
+    loadSettings,
+    saveSettings,
+    type AppSettings,
+  } from "./settings";
   import type { Projection } from "./types";
 
   // macOS uses the native global menu (File > Open/Save) instead of buttons.
@@ -47,6 +54,16 @@
   let dirty = $derived(savedSource !== null && source !== savedSource);
   let editor: Editor | undefined = $state();
   let showSnippets = $state(false);
+  let showSettings = $state(false);
+  let settings = $state<AppSettings>(loadSettings());
+
+  $effect(() => {
+    saveSettings(settings);
+  });
+
+  function resetSettings() {
+    settings = { ...DEFAULT_SETTINGS };
+  }
 
   async function insertSnippet(code: string) {
     showSnippets = false;
@@ -170,6 +187,9 @@
     const unlisteners: (() => void)[] = [];
     listen("menu-open", () => openFile()).then((fn) => unlisteners.push(fn));
     listen("menu-save", () => saveFile()).then((fn) => unlisteners.push(fn));
+    listen("menu-settings", () => (showSettings = true)).then((fn) =>
+      unlisteners.push(fn),
+    );
     return () => unlisteners.forEach((fn) => fn());
   });
 </script>
@@ -177,11 +197,18 @@
 <svelte:window
   onclick={() => (showSnippets = false)}
   onkeydown={(e) => {
-    if (e.key === "Escape") showSnippets = false;
+    if (e.key === "Escape") {
+      showSnippets = false;
+      editing = null;
+      showSettings = false;
+    }
   }}
 />
 
-<div class="app">
+<div
+  class="app"
+  style={`--output-font:${settings.outputFont};--output-size:${settings.outputFontSize}px;--editor-size:${settings.editorFontSize}px`}
+>
   <header class="bar">
     <span class="brand">MathMark</span>
     {#if !isMac}
@@ -223,6 +250,14 @@
         </div>
       {/if}
     </div>
+    <button
+      type="button"
+      class="settings-btn"
+      title="Settings"
+      onclick={() => (showSettings = true)}
+    >
+      ⚙ Settings
+    </button>
     <span class="path" class:dirty
       >{currentPath ?? "untitled.calc.md"}{dirty ? " ●" : ""}</span
     >
@@ -244,13 +279,31 @@
     {/if}
     {#if mode !== "source"}
       <div class="pane right">
-        <Preview {projection} {onEditDefinition} {onEditCell} />
+        <Preview
+          {projection}
+          showSubstituted={settings.showSubstituted}
+          {onEditDefinition}
+          {onEditCell}
+        />
       </div>
     {/if}
   </div>
 
   {#if editing}
-    <div class="popover" style={`left:${editing.x}px;top:${editing.y}px`}>
+    <div
+      class="popover-backdrop"
+      role="presentation"
+      onclick={() => (editing = null)}
+    ></div>
+    <div
+      class="popover"
+      role="dialog"
+      aria-label="Edit formula"
+      tabindex="-1"
+      style={`left:${editing.x}px;top:${editing.y}px`}
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
+    >
       <div class="pop-title">Edit <code>{editing.name}</code></div>
       <textarea
         bind:value={editing.text}
@@ -267,10 +320,19 @@
         }}
       ></textarea>
       <div class="pop-actions">
-        <button onclick={applyEdit}>Apply</button>
+        <span class="pop-hint">⌘↵ apply · Esc close</span>
         <button onclick={() => (editing = null)}>Cancel</button>
+        <button class="primary" onclick={applyEdit}>Apply</button>
       </div>
     </div>
+  {/if}
+
+  {#if showSettings}
+    <SettingsPanel
+      bind:settings
+      onReset={resetSettings}
+      onClose={() => (showSettings = false)}
+    />
   {/if}
 </div>
 
@@ -406,6 +468,19 @@
   .pane.right {
     overflow: auto;
   }
+  .settings-btn {
+    margin-left: auto;
+    background: #fff;
+  }
+  .settings-btn + .path {
+    margin-left: 0;
+  }
+  .popover-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 199;
+    background: transparent;
+  }
   .popover {
     position: fixed;
     z-index: 200;
@@ -414,7 +489,22 @@
     border-radius: 8px;
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
     padding: 10px;
-    min-width: 260px;
+    min-width: 280px;
+    max-width: min(560px, calc(100vw - 24px));
+  }
+  .pop-hint {
+    margin-right: auto;
+    color: #999;
+    font-size: 11px;
+    font-family: ui-monospace, monospace;
+  }
+  .pop-actions button.primary {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #fff;
+  }
+  .pop-actions button.primary:hover {
+    background: #1d4ed8;
   }
   .pop-title {
     font-size: 13px;

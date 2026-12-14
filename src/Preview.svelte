@@ -4,24 +4,15 @@
 
   let {
     projection,
+    showSubstituted = true,
     onEditDefinition = () => {},
     onEditCell = () => {},
   }: {
     projection: Projection;
+    showSubstituted?: boolean;
     onEditDefinition?: (start: number, end: number, name: string, x: number, y: number) => void;
     onEditCell?: (start: number, end: number, label: string, x: number, y: number) => void;
   } = $props();
-
-  // Escape HTML and turn `^(...)` / `^x` into superscripts.
-  function fmt(s: string): string {
-    const esc = s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
-    return esc
-      .replace(/\^\(([^)]*)\)/g, "<sup>$1</sup>")
-      .replace(/\^([\w.]+)/g, "<sup>$1</sup>");
-  }
 </script>
 
 <div class="preview">
@@ -48,17 +39,26 @@
       >
         {#if block.formula !== null}
           <div class="def-line">
-            <code>{block.name}</code><span class="eq">=</span
-            ><span class="f">{@html fmt(block.formula)}</span>
+            <span class="math def-name">{block.name}</span>
+            <span class="eq">=</span>
+            <span class="math">{@html block.formula}</span>
           </div>
-          <div class="def-line sub">
-            <span class="eq">=</span><span class="f">{@html fmt(block.substituted ?? "")}</span>
-          </div>
+          {#if showSubstituted}
+            <div class="def-line sub">
+              <span class="eq">=</span>
+              <span class="math">{@html block.substituted ?? ""}</span>
+            </div>
+          {/if}
           <div class="def-line res">
-            <span class="eq">=</span><span class="v">{block.value}</span>
+            <span class="eq">=</span>
+            <span class="math result">{@html block.value_html}</span>
           </div>
         {:else}
-          <code>{block.name}</code><span class="eq">=</span>{block.value}
+          <div class="def-line">
+            <span class="math def-name">{block.name}</span>
+            <span class="eq">=</span>
+            <span class="math result">{@html block.value_html}</span>
+          </div>
         {/if}
       </button>
     {:else if block.type === "table"}
@@ -73,17 +73,19 @@
   .preview {
     padding: 1rem 1.5rem;
     overflow: auto;
+    font-family: var(--output-font);
+    font-size: var(--output-size);
   }
   :global(h1) {
-    font-size: 1.4rem;
+    font-size: 1.55em;
     margin: 1.2rem 0 0.5rem;
   }
   :global(h2) {
-    font-size: 1.1rem;
+    font-size: 1.2em;
     margin: 1rem 0 0.4rem;
   }
   :global(h3) {
-    font-size: 1rem;
+    font-size: 1.05em;
     margin: 0.8rem 0 0.3rem;
   }
   p {
@@ -91,41 +93,138 @@
     color: #444;
   }
   .def {
-    font-family: ui-monospace, monospace;
-    margin: 0.35rem 0;
-    padding: 4px 8px;
-    border-radius: 4px;
-    border: none;
+    font-family: inherit;
+    margin: 0.5rem 0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
     background: none;
-    font-size: 14px;
+    font-size: inherit;
     cursor: pointer;
     text-align: left;
     display: block;
     width: 100%;
+    color: inherit;
+    transition:
+      background 0.12s,
+      border-color 0.12s;
   }
   .def:hover {
-    background: #f0f4ff;
+    background: #f5f7ff;
+    border-color: #dbe3fb;
   }
   .def .eq {
-    margin: 0 0.5rem;
-    color: #999;
+    margin: 0 0.55em;
+    color: #9aa0aa;
+    font-family: ui-monospace, monospace;
+    font-size: 0.9em;
   }
   .def-line {
-    white-space: nowrap;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    min-height: 1.7em;
+  }
+  .def-name {
+    font-style: italic;
   }
   .def-line.sub {
-    opacity: 0.55;
-    padding-left: 1.6rem;
+    opacity: 0.62;
   }
   .def-line.res {
     font-weight: 600;
-    padding-left: 1.6rem;
   }
-  .def-line .v {
+  .def-line .result :global(.m-val) {
     color: #0b5e2e;
   }
-  .def-line :global(sup) {
-    font-size: 0.75em;
+  .def-line .result :global(.m-unit) {
+    color: #2f6f4f;
+  }
+  /* ---- Typeset math ---- */
+  :global(.math) {
+    font-family: var(--output-font);
+    line-height: 1.45;
+  }
+  :global(.math .m-var),
+  :global(.math .m-const) {
+    font-style: italic;
+  }
+  :global(.math .m-fn) {
+    font-style: normal;
+  }
+  :global(.math .m-op) {
+    padding: 0 0.1em;
+    color: #555;
+  }
+  :global(.math .m-unit) {
+    font-style: normal;
+  }
+  :global(.math .m-val),
+  :global(.math .m-num) {
+    font-variant-numeric: tabular-nums;
+  }
+  :global(.math .m-cellref) {
+    font-variant: small-caps;
+    color: #9a4b00;
+  }
+  :global(.math sup.m-sup) {
+    font-size: 0.68em;
+    line-height: 0;
+    vertical-align: super;
+    margin-left: 0.04em;
+  }
+  :global(.math .m-frac) {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    vertical-align: middle;
+    margin: 0 0.18em;
+    line-height: 1.12;
+    font-size: 0.94em;
+  }
+  :global(.math .m-frac-num) {
+    display: block;
+    padding: 0 0.3em 0.08em;
+    border-bottom: 1.3px solid currentColor;
+  }
+  :global(.math .m-frac-den) {
+    display: block;
+    padding: 0.08em 0.3em 0;
+  }
+  :global(.math .m-sqrt) {
+    display: inline-flex;
+    align-items: stretch;
+    vertical-align: middle;
+    margin: 0 0.08em;
+  }
+  :global(.math .m-radical) {
+    font-size: 1.22em;
+    line-height: 1;
+    align-self: flex-end;
+    padding-right: 0.02em;
+  }
+  :global(.math .m-radicand) {
+    display: inline-block;
+    border-top: 1.3px solid currentColor;
+    padding: 0.06em 0.28em 0 0.18em;
+    margin-top: 0.16em;
+    line-height: 1.12;
+  }
+  :global(.math .m-exp-frac) {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    vertical-align: middle;
+    line-height: 1;
+    font-size: 0.8em;
+  }
+  :global(.math .m-exp-bar) {
+    display: block;
+    width: 100%;
+    min-width: 1em;
+    height: 1px;
+    background: currentColor;
+    margin: 1px 0;
   }
   .diagnostics {
     border: 1px solid #f0c0c0;

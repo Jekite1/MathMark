@@ -48,6 +48,7 @@
       <tr>
         {#each row as cell, c}
           {@const span = table.spans[r]?.[c] ?? null}
+          {@const html = table.rows_html[r]?.[c] ?? cell}
           <td>
             {#if span}
               <button
@@ -63,10 +64,10 @@
                     e.clientY,
                   )}
               >
-                {cell ?? ""}
+                {@html html ?? ""}
               </button>
             {:else}
-              <span class="cell">{cell ?? ""}</span>
+              <span class="cell">{@html html ?? ""}</span>
             {/if}
           </td>
         {/each}
@@ -85,8 +86,18 @@
     border: 1px solid #ccc;
     padding: 0;
     text-align: right;
-    font-family: ui-monospace, monospace;
-    font-size: 13px;
+    font-family: inherit;
+    font-size: 0.94em;
+    font-variant-numeric: tabular-nums;
+  }
+  td :global(.m-val),
+  td :global(.m-num) {
+    font-variant-numeric: tabular-nums;
+  }
+  th :global(sup),
+  td :global(sup) {
+    font-size: 0.7em;
+    line-height: 0;
   }
   th {
     background: #f5f5f5;

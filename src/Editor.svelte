@@ -220,31 +220,63 @@
   }
   .editor :global(.cm-editor) {
     height: 100%;
-    font-size: 14px;
+    font-size: var(--editor-size, 14px);
+  }
+  .editor :global(.pill-number),
+  .editor :global(.pill-variable),
+  .editor :global(.pill-function),
+  .editor :global(.pill-unit),
+  .editor :global(.pill-cellref),
+  .editor :global(.pill-string) {
+    border-radius: 999px;
+    padding: 1px 6px;
+    margin: 0 1px;
+    font-weight: 600;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
   }
   .editor :global(.pill-number) {
-    background: #e3f2fd;
-    border-radius: 4px;
+    background: #dbeafe;
+    color: #1e40af;
+    border: 1px solid #93c5fd;
+    box-shadow: 0 1px 1px rgba(37, 99, 235, 0.14);
   }
   .editor :global(.pill-variable) {
-    background: #e8eaf6;
-    border-radius: 4px;
+    background: #ede9fe;
+    color: #5b21b6;
+    border: 1px solid #c4b5fd;
+    box-shadow: 0 1px 1px rgba(124, 58, 237, 0.14);
   }
   .editor :global(.pill-function) {
-    background: #f3e8ff;
-    border-radius: 4px;
+    background: #fce7f3;
+    color: #9d174d;
+    border: 1px solid #f9a8d4;
+    box-shadow: 0 1px 1px rgba(219, 39, 119, 0.14);
   }
   .editor :global(.pill-unit) {
-    background: #e8f5e9;
-    border-radius: 4px;
+    background: #d1fae5;
+    color: #065f46;
+    border: 1px solid #6ee7b7;
+    box-shadow: 0 1px 1px rgba(5, 150, 105, 0.14);
   }
   .editor :global(.pill-cellref) {
-    background: #fff3e0;
-    border-radius: 4px;
+    background: #ffedd5;
+    color: #9a3412;
+    border: 1px solid #fdba74;
+    box-shadow: 0 1px 1px rgba(234, 88, 12, 0.14);
   }
   .editor :global(.pill-string) {
-    background: #fdf2e3;
-    border-radius: 4px;
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+    box-shadow: 0 1px 1px rgba(217, 119, 6, 0.14);
+  }
+  .editor :global(.pill-operator) {
+    color: #475569;
+    font-weight: 700;
+  }
+  .editor :global(.pill-punct) {
+    color: #94a3b8;
   }
   .editor :global(.cm-error) {
     text-decoration: underline wavy #e11;

@@ -8,10 +8,12 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use mm_ast::{Block, Definition, Expr};
 use mm_eval::Evaluator;
+use mm_eval::typeset::quantity_html;
 use mm_export::svg;
 use mm_parser::{PillKind, parse_document, pills};
 use mm_plot::sample;
 use mm_table::{EvaluatedTable, evaluate, evaluate_generated};
+use mm_units::Quantity;
 
 /// A full projection of a document: everything the frontend needs to render.
 #[derive(Serialize)]
@@ -34,6 +36,7 @@ enum BlockItem {
     Definition {
         name: String,
         value: String,
+        value_html: String,
         formula: Option<String>,
         substituted: Option<String>,
         start: usize,
@@ -52,6 +55,8 @@ struct TableItem {
     columns: Vec<ColumnItem>,
     header_levels: Vec<Vec<GroupItem>>,
     rows: Vec<Vec<Option<String>>>,
+    /// Per-cell typeset HTML (units with superscripts).
+    rows_html: Vec<Vec<Option<String>>>,
     /// Per-cell formula spans in character offsets (None for literals/empty).
     spans: Vec<Vec<Option<(usize, usize)>>>,
 }
@@ -107,11 +112,11 @@ fn compute(source: String) -> Projection {
     // Evaluate definitions in source order.
     let defs: Vec<Definition> = doc.definitions().cloned().collect();
     let mut ev = Evaluator::new();
-    let mut values: HashMap<String, String> = HashMap::new();
+    let mut values: HashMap<String, Quantity> = HashMap::new();
     for def in &defs {
         match ev.eval_definition(def) {
             Ok(value) => {
-                values.insert(def.name.clone(), value.to_string());
+                values.insert(def.name.clone(), value);
             }
             Err(e) => diagnostics.push(DiagnosticItem {
                 message: format!("{}: {e}", def.name),
@@ -131,17 +136,18 @@ fn compute(source: String) -> Projection {
             }),
             Block::Paragraph(text) => blocks.push(BlockItem::Paragraph { text: text.clone() }),
             Block::Definition(def) => {
-                if let Some(value) = values.get(&def.name) {
+                if let Some(q) = values.get(&def.name) {
                     let (formula, substituted) = match &def.value {
                         Expr::Quantity { .. } => (None, None),
                         _ => (
-                            Some(ev.render(&def.value, false)),
-                            Some(ev.render(&def.value, true)),
+                            Some(ev.render_html(&def.value, false)),
+                            Some(ev.render_html(&def.value, true)),
                         ),
                     };
                     blocks.push(BlockItem::Definition {
                         name: def.name.clone(),
-                        value: value.clone(),
+                        value: q.to_string(),
+                        value_html: quantity_html(q),
                         formula,
                         substituted,
                         start: char_offset(&source, def.span.start as usize),
@@ -219,6 +225,11 @@ impl TableItem {
                 .iter()
                 .map(|row| row.iter().map(|c| c.map(|q| q.to_string())).collect())
                 .collect(),
+            rows_html: t
+                .rows
+                .iter()
+                .map(|row| row.iter().map(|c| c.map(|q| quantity_html(&q))).collect())
+                .collect(),
             spans: t
                 .spans
                 .iter()
@@ -290,6 +301,8 @@ pub fn run() {
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
             let save = MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?;
+            let settings =
+                MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
             let file = Submenu::with_items(
                 app,
                 "File",
@@ -297,6 +310,8 @@ pub fn run() {
                 &[
                     &open,
                     &save,
+                    &PredefinedMenuItem::separator(app)?,
+                    &settings,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::quit(app, None)?,
                 ],
@@ -335,6 +350,9 @@ pub fn run() {
             }
             "save" => {
                 let _ = app.emit("menu-save", ());
+            }
+            "settings" => {
+                let _ = app.emit("menu-settings", ());
             }
             _ => {}
         })

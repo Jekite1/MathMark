@@ -22,6 +22,7 @@ serde_json = "1"
 mm-ast = { workspace = true }
 mm-parser = { workspace = true }
 mm-eval = { workspace = true }
+mm-units = { workspace = true }
 mm-table = { workspace = true }
 mm-plot = { workspace = true }
 mm-export = { workspace = true }
