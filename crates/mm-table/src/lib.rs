@@ -47,7 +47,13 @@ pub fn evaluate(table: &Table, ev: &Evaluator) -> Result<EvaluatedTable, EvalErr
                     let resolver = |reference: &ColumnRef| {
                         resolve(reference, &grid, &row_vals, row_i, &col_by_name)
                     };
-                    Some(ev.eval_with(expr, &resolver)?)
+                    let q = ev.eval_with(expr, &resolver)?;
+                    // Enforce the column's declared unit (dimension check).
+                    let q = match table.columns[col_j].unit {
+                        Some(unit) => q.convert_to(unit).map_err(EvalError::Unit)?,
+                        None => q,
+                    };
+                    Some(q)
                 }
             };
             row_vals[col_j] = value;
@@ -235,6 +241,32 @@ mod tests {
         assert_eq!(result.rows[0][0].unwrap().magnitude, 0.0);
         assert_eq!(result.rows[1][0].unwrap().magnitude, 0.25);
         assert_eq!(result.rows[2][0].unwrap().magnitude, 1.0);
+    }
+
+    #[test]
+    fn formula_with_wrong_dimension_is_rejected() {
+        // Column Q is declared [m^3/s], but the formula yields a length (m).
+        let table = Table {
+            columns: vec![
+                Column {
+                    name: "H".into(),
+                    unit: length(),
+                },
+                Column {
+                    name: "Q".into(),
+                    unit: Some(UnitExpr {
+                        scale: 1.0,
+                        dim: Dimension::volume() / Dimension::time(),
+                    }),
+                },
+            ],
+            rows: vec![vec![
+                Cell::Literal(2.0),
+                Cell::Formula(Expr::CellRef(ColumnRef::Current { col: "H".into() })),
+            ]],
+        };
+        let ev = Evaluator::new();
+        assert!(evaluate(&table, &ev).is_err());
     }
 
     #[test]
