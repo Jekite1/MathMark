@@ -43,6 +43,8 @@
 @plot(Q(H), H = 0..3 m)`);
 
   let currentPath = $state<string | null>(null);
+  let savedSource = $state<string | null>(null);
+  let dirty = $derived(savedSource !== null && source !== savedSource);
   let editor: Editor | undefined = $state();
   let showSnippets = $state(false);
 
@@ -82,6 +84,7 @@
     if (typeof path === "string") {
       try {
         source = await invoke<string>("load_file", { path });
+        savedSource = source;
         currentPath = path;
         await compute();
       } catch (e) {
@@ -101,6 +104,7 @@
     }
     try {
       await invoke("store_file", { path, content: source });
+      savedSource = source;
       currentPath = path;
     } catch (e) {
       console.error(e);
@@ -162,6 +166,7 @@
   compute();
 
   onMount(() => {
+    savedSource = source;
     const unlisteners: (() => void)[] = [];
     listen("menu-open", () => openFile()).then((fn) => unlisteners.push(fn));
     listen("menu-save", () => saveFile()).then((fn) => unlisteners.push(fn));
@@ -218,7 +223,9 @@
         </div>
       {/if}
     </div>
-    <span class="path">{currentPath ?? "untitled.calc.md"}</span>
+    <span class="path" class:dirty
+      >{currentPath ?? "untitled.calc.md"}{dirty ? " ●" : ""}</span
+    >
   </header>
   <div class="panes">
     {#if mode !== "sheet"}
@@ -365,6 +372,9 @@
     color: #888;
     font-size: 13px;
     font-family: ui-monospace, monospace;
+  }
+  .path.dirty {
+    color: #b45309;
   }
   button {
     padding: 3px 12px;
