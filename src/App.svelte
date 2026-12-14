@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import Editor from "./Editor.svelte";
   import Preview from "./Preview.svelte";
+  import { SNIPPET_GROUPS } from "./snippets";
   import type { Projection } from "./types";
 
   // macOS uses the native global menu (File > Open/Save) instead of buttons.
@@ -42,6 +43,17 @@
 @plot(Q(H), H = 0..3 m)`);
 
   let currentPath = $state<string | null>(null);
+  let editor: Editor | undefined = $state();
+  let showSnippets = $state(false);
+
+  async function insertSnippet(code: string) {
+    showSnippets = false;
+    if (mode === "sheet") {
+      mode = "split";
+      await tick();
+    }
+    editor?.insertText(code);
+  }
 
   let projection = $state<Projection>({
     blocks: [],
@@ -157,6 +169,13 @@
   });
 </script>
 
+<svelte:window
+  onclick={() => (showSnippets = false)}
+  onkeydown={(e) => {
+    if (e.key === "Escape") showSnippets = false;
+  }}
+/>
+
 <div class="app">
   <header class="bar">
     <span class="brand">MathMark</span>
@@ -174,12 +193,38 @@
         </button>
       {/each}
     </div>
+    <div class="snippets-wrap" onclick={(e) => e.stopPropagation()} role="presentation">
+      <button class="snippets-btn" onclick={() => (showSnippets = !showSnippets)}>
+        Formulas ▾
+      </button>
+      {#if showSnippets}
+        <div class="snippets-panel">
+          {#each SNIPPET_GROUPS as group}
+            <div class="snippet-group">
+              <div class="snippet-title">{group.title}</div>
+              {#each group.items as item}
+                <button
+                  type="button"
+                  class="snippet"
+                  title={item.hint}
+                  onclick={() => insertSnippet(item.code)}
+                >
+                  <span class="snippet-label">{item.label}</span>
+                  <span class="snippet-hint">{item.hint}</span>
+                </button>
+              {/each}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
     <span class="path">{currentPath ?? "untitled.calc.md"}</span>
   </header>
   <div class="panes">
     {#if mode !== "sheet"}
       <div class="pane">
         <Editor
+          bind:this={editor}
           value={source}
           pills={projection.pills}
           diagnostics={projection.diagnostics}
@@ -263,6 +308,57 @@
   .modes button.active {
     background: #2563eb;
     color: #fff;
+  }
+  .snippets-wrap {
+    position: relative;
+  }
+  .snippets-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 150;
+    background: #fff;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.16);
+    padding: 8px;
+    width: 320px;
+    max-height: 70vh;
+    overflow: auto;
+  }
+  .snippet-group + .snippet-group {
+    margin-top: 8px;
+    border-top: 1px solid #eee;
+    padding-top: 8px;
+  }
+  .snippet-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #888;
+    padding: 2px 6px 4px;
+  }
+  .snippet {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    border: none;
+    background: none;
+    padding: 5px 6px;
+    border-radius: 4px;
+    text-align: left;
+  }
+  .snippet:hover {
+    background: #f0f4ff;
+  }
+  .snippet-label {
+    font-size: 13px;
+  }
+  .snippet-hint {
+    font-size: 11px;
+    color: #888;
+    font-family: ui-monospace, monospace;
   }
   .path {
     margin-left: auto;

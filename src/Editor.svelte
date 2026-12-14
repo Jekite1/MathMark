@@ -95,6 +95,17 @@
     }
   }
 
+  /** Insert text at the current cursor, replacing the selection. */
+  export function insertText(text: string) {
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    view.dispatch({
+      changes: { from, to, insert: text },
+      selection: { anchor: from + text.length },
+    });
+    view.focus();
+  }
+
   function selectedRange() {
     const { from, to } = view.state.selection.main;
     return { from, to, text: view.state.sliceDoc(from, to) };

@@ -56,9 +56,9 @@ pub struct Evaluator {
 
 impl Evaluator {
     pub fn new() -> Self {
-        Evaluator {
-            vars: HashMap::new(),
-        }
+        let mut vars = HashMap::new();
+        vars.insert("pi".to_string(), Quantity::scalar(std::f64::consts::PI));
+        Evaluator { vars }
     }
 
     pub fn get(&self, name: &str) -> Option<Quantity> {
@@ -383,6 +383,13 @@ mod tests {
         };
         let q = ev.eval_with(&e, &resolver).unwrap();
         assert!((q.magnitude - 6.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn pi_constant_is_available() {
+        let ev = Evaluator::new();
+        let q = ev.get("pi").unwrap();
+        assert!((q.magnitude - std::f64::consts::PI).abs() < 1e-12);
     }
 
     #[test]
