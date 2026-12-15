@@ -10,7 +10,7 @@ use mm_ast::{Block, Definition, Expr};
 use mm_eval::typeset::{quantity_latex, unit_latex_expr};
 use mm_eval::{Evaluator, definition_dependencies, definition_graph};
 use mm_export::svg;
-use mm_parser::{PillKind, parse_document, pills};
+use mm_parser::{PillKind, parse_document_lenient, pills};
 use mm_plot::sample;
 use mm_table::{EvaluatedTable, evaluate, evaluate_generated};
 use mm_units::Quantity;
@@ -106,21 +106,16 @@ struct PillItem {
 fn compute(source: String) -> Projection {
     let mut diagnostics = Vec::new();
 
-    let doc = match parse_document(&source) {
-        Ok(doc) => doc,
-        Err(e) => {
-            diagnostics.push(DiagnosticItem {
-                message: e.message,
-                start: char_offset(&source, e.span.start as usize),
-                end: char_offset(&source, e.span.end as usize),
-            });
-            return Projection {
-                blocks: Vec::new(),
-                diagnostics,
-                pills: pills_to_items(&source),
-            };
-        }
-    };
+    // Lenient parse: a single broken line yields a diagnostic instead of
+    // blanking the whole sheet.
+    let (doc, parse_errors) = parse_document_lenient(&source);
+    for e in parse_errors {
+        diagnostics.push(DiagnosticItem {
+            message: e.message,
+            start: char_offset(&source, e.span.start as usize),
+            end: char_offset(&source, e.span.end as usize),
+        });
+    }
 
     // Evaluate definitions in dependency order (reactive DAG).
     let defs: Vec<Definition> = doc.definitions().cloned().collect();
@@ -331,6 +326,67 @@ fn pill_kind_str(kind: PillKind) -> String {
     .to_string()
 }
 
+/// A filesystem entry for the sidebar file viewer.
+#[derive(Serialize)]
+struct DirEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+}
+
+/// List installed font family names (macOS CoreText).
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn list_fonts() -> Vec<String> {
+    let names = core_text::font_manager::copy_available_font_family_names();
+    let mut out: Vec<String> = (0..names.len())
+        .filter_map(|i| names.get(i))
+        .map(|s| s.to_string())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn list_fonts() -> Vec<String> {
+    Vec::new()
+}
+
+/// List a directory for the sidebar file viewer.
+#[tauri::command]
+fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(&path).map_err(|e| e.to_string())? {
+        let Ok(entry) = entry else { continue };
+        let p = entry.path();
+        out.push(DirEntry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            path: p.to_string_lossy().into_owned(),
+            is_dir: p.is_dir(),
+        });
+    }
+    out.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(out)
+}
+
+/// Match the native window (titlebar) theme to the selected color scheme.
+#[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
+    window
+        .set_theme(Some(if dark {
+            tauri::Theme::Dark
+        } else {
+            tauri::Theme::Light
+        }))
+        .map_err(|e| e.to_string())
+}
+
 /// Read a document from disk.
 #[tauri::command]
 fn load_file(path: String) -> Result<String, String> {
@@ -536,7 +592,14 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![compute, load_file, store_file])
+        .invoke_handler(tauri::generate_handler![
+            compute,
+            load_file,
+            store_file,
+            list_fonts,
+            list_dir,
+            set_window_theme
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

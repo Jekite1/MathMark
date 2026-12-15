@@ -2,7 +2,6 @@
   import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { themeById } from "./themes";
   import Editor from "./Editor.svelte";
@@ -10,9 +9,11 @@
   import SettingsPanel from "./SettingsPanel.svelte";
   import TableBuilder from "./TableBuilder.svelte";
   import FormulasPanel from "./FormulasPanel.svelte";
+  import FontPicker from "./FontPicker.svelte";
+  import FileTree from "./FileTree.svelte";
   import {
     DEFAULT_SETTINGS,
-    FONT_OPTIONS,
+    fontCss,
     loadSettings,
     saveSettings,
     type AppSettings,
@@ -23,10 +24,22 @@
   const isMac = navigator.userAgent.includes("Macintosh");
 
   type Mode = "source" | "split" | "sheet";
-  const MODES: { id: Mode; label: string }[] = [
-    { id: "source", label: "Source" },
-    { id: "split", label: "Split" },
-    { id: "sheet", label: "Sheet" },
+  const MODES: { id: Mode; label: string; icon: string }[] = [
+    {
+      id: "source",
+      label: "Source",
+      icon: '<svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M9.4 4.6 8 6l6 6-6 6 1.4 1.4L16.8 12z"/><path fill="currentColor" d="M14.6 4.6 16 6l-6 6 6 6-1.4 1.4L7.2 12z"/></svg>',
+    },
+    {
+      id: "split",
+      label: "Split",
+      icon: '<svg viewBox="0 0 24 24" width="15" height="15"><rect x="3" y="4" width="8" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13" y="4" width="8" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+    },
+    {
+      id: "sheet",
+      label: "Sheet",
+      icon: '<svg viewBox="0 0 24 24" width="15" height="15"><rect x="3" y="3" width="18" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path stroke="currentColor" stroke-width="1.6" d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>',
+    },
   ];
 
   let mode = $state<Mode>("split");
@@ -60,6 +73,10 @@
   let showSnippets = $state(false);
   let showSettings = $state(false);
   let showTableBuilder = $state(false);
+  let showSidebar = $state(false);
+  const sidebarRoot = $derived(
+    currentPath ? currentPath.slice(0, Math.max(0, currentPath.lastIndexOf("/"))) : "",
+  );
   let dragging = $state(false);
   let settings = $state<AppSettings>(loadSettings());
 
@@ -90,12 +107,7 @@
   );
 
   $effect(() => {
-    const win = getCurrentWindow();
-    try {
-      win.setTheme(activeTheme.native === "dark" ? "dark" : "light");
-    } catch {
-      // window API unavailable (e.g. plain browser preview)
-    }
+    invoke("set_window_theme", { dark: activeTheme.native === "dark" }).catch(() => {});
   });
 
   let projection = $state<Projection>({
@@ -131,6 +143,17 @@
       } catch (e) {
         console.error(e);
       }
+    }
+  }
+
+  async function openPath(path: string) {
+    try {
+      source = await invoke<string>("load_file", { path });
+      savedSource = source;
+      currentPath = path;
+      await compute();
+    } catch (e) {
+      console.error(e);
     }
   }
 
@@ -428,7 +451,7 @@
   class:pill-soft={settings.pillStyle === "soft"}
   class:pill-outline={settings.pillStyle === "outline"}
   class:smooth-cursor={settings.smoothCursor}
-  style={`${themeVars};--output-font:${settings.outputFont};--output-size:${settings.outputFontSize}px;--editor-size:${settings.editorFontSize}px;--editor-font:${settings.editorFont}`}
+  style={`${themeVars};--output-font:${fontCss(settings.outputFont)};--output-size:${settings.outputFontSize}px;--editor-size:${settings.editorFontSize}px;--editor-font:${fontCss(settings.editorFont)}`}
 >
   <header class="bar">
     <span class="brand">MathMark</span>
@@ -436,10 +459,15 @@
       <button onclick={openFile}>Open</button>
       <button onclick={saveFile}>Save</button>
     {/if}
-    <div class="modes">
+    <div class="modes" role="group" aria-label="View mode">
       {#each MODES as m}
-        <button class:active={mode === m.id} onclick={() => (mode = m.id)}>
-          {m.label}
+        <button
+          class:active={mode === m.id}
+          title={`${m.label} view`}
+          aria-label={`${m.label} view`}
+          onclick={() => (mode = m.id)}
+        >
+          {@html m.icon}
         </button>
       {/each}
     </div>
@@ -459,13 +487,17 @@
     <button class="tool-btn" title="Create a table" onclick={() => (showTableBuilder = true)}>
       ▦ Table
     </button>
+    <button
+      class="tool-btn"
+      class:active={showSidebar}
+      title="Toggle file viewer"
+      onclick={() => (showSidebar = !showSidebar)}
+    >
+      <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M3 5.5C3 4.7 3.7 4 4.5 4h4l2 2.5h9c.8 0 1.5.7 1.5 1.5v10c0 .8-.7 1.5-1.5 1.5h-15C3.7 19.5 3 18.8 3 18z"/></svg>
+    </button>
     <span class="vsep"></span>
     <div class="font-controls" title="Output font">
-      <select class="font-select" aria-label="Output font" bind:value={settings.outputFont}>
-        {#each FONT_OPTIONS as font}
-          <option value={font.value}>{font.label}</option>
-        {/each}
-      </select>
+      <FontPicker value={settings.outputFont} onChange={(v) => (settings.outputFont = v)} />
     </div>
     {#if !isMac}
       <button class="settings-btn" title="Settings" onclick={() => (showSettings = true)}>
@@ -478,6 +510,11 @@
   </header>
 
   <div class="panes" class:dragging>
+    {#if showSidebar}
+      <aside class="sidebar" aria-label="File viewer">
+        <FileTree root={sidebarRoot} onOpen={openPath} />
+      </aside>
+    {/if}
     {#if mode !== "sheet"}
       <div
         class="pane left"
@@ -640,6 +677,14 @@
     height: 100%;
     margin: 0;
   }
+  :global(button) {
+    color: inherit;
+  }
+  :global(input),
+  :global(select),
+  :global(textarea) {
+    color: inherit;
+  }
   .app {
     --bg: #f5f6f8;
     --panel: #ffffff;
@@ -658,6 +703,11 @@
     --table-hover: #f4f7ff;
     --table-edit-hover: #eaf1ff;
     --result-color: #0b5e2e;
+    --plot-text: var(--muted);
+    --plot-axis: var(--muted);
+    --plot-tick: var(--border);
+    --plot-line: var(--accent);
+    --plot-dot: var(--accent);
     display: flex;
     flex-direction: column;
     height: 100vh;
@@ -695,7 +745,17 @@
     border: none;
     border-radius: 0;
     background: var(--panel);
-    padding: 4px 12px;
+    padding: 5px 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+  }
+  .modes button :global(svg) {
+    display: block;
+  }
+  .modes button.active {
+    color: #fff;
   }
   .modes button + button {
     border-left: 1px solid var(--border);
@@ -740,14 +800,12 @@
     align-items: center;
     gap: 5px;
   }
-  .font-select {
-    max-width: 150px;
-    font-size: 12px;
-    padding: 4px 6px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: var(--panel);
-    color: var(--text);
+  .tool-btn :global(svg) {
+    display: block;
+  }
+  .tool-btn.active {
+    background: var(--hover-soft);
+    border-color: var(--accent, #2563eb);
   }
 
   .path {
@@ -765,6 +823,13 @@
     display: flex;
     min-height: 0;
     position: relative;
+  }
+  .sidebar {
+    flex: 0 0 230px;
+    min-width: 0;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+    background: var(--panel-alt);
   }
   .pane {
     flex: 1 1 0;

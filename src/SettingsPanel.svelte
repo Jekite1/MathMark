@@ -1,11 +1,7 @@
 <script lang="ts">
-  import {
-    FONT_OPTIONS,
-    EDITOR_FONT_OPTIONS,
-    type AppSettings,
-    type PillStyle,
-  } from "./settings";
+  import type { AppSettings, PillStyle } from "./settings";
   import { THEMES } from "./themes";
+  import FontPicker from "./FontPicker.svelte";
 
   let {
     settings = $bindable(),
@@ -50,14 +46,10 @@
             {/each}
           </select>
         </label>
-        <label class="field">
+        <div class="field">
           <span>Output font family</span>
-          <select bind:value={settings.outputFont}>
-            {#each FONT_OPTIONS as font}
-              <option value={font.value}>{font.label}</option>
-            {/each}
-          </select>
-        </label>
+          <FontPicker value={settings.outputFont} onChange={(v) => (settings.outputFont = v)} />
+        </div>
         <label class="field range">
           <span>Output font size</span>
           <input type="range" min="11" max="28" step="1" bind:value={settings.outputFontSize} />
@@ -79,14 +71,10 @@
 
       <section>
         <h3>Editor</h3>
-        <label class="field">
+        <div class="field">
           <span>Editor font family</span>
-          <select bind:value={settings.editorFont}>
-            {#each EDITOR_FONT_OPTIONS as font}
-              <option value={font.value}>{font.label}</option>
-            {/each}
-          </select>
-        </label>
+          <FontPicker value={settings.editorFont} onChange={(v) => (settings.editorFont = v)} />
+        </div>
         <label class="field range">
           <span>Editor font size</span>
           <input type="range" min="10" max="24" step="1" bind:value={settings.editorFontSize} />

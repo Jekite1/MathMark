@@ -26,3 +26,7 @@ mm-units = { workspace = true }
 mm-table = { workspace = true }
 mm-plot = { workspace = true }
 mm-export = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-text = "22.0.0"
+core-foundation = "0.10.1"

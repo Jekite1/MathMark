@@ -76,7 +76,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  outputFont: FONT_OPTIONS[0].value,
+  outputFont: "-apple-system",
   outputFontSize: 17,
   editorFontSize: 14,
   editorFont: EDITOR_FONT_OPTIONS[0].value,
@@ -146,4 +146,15 @@ export function saveSettings(settings: AppSettings) {
   } catch {
     // Storage may be unavailable; settings still apply for the session.
   }
+}
+
+/** Turn a font family name into a valid CSS `font-family` value. */
+export function fontCss(name: string): string {
+  const t = name.trim();
+  if (!t) return "system-ui, sans-serif";
+  // Already a CSS stack (contains a comma) — use as-is.
+  if (t.includes(",")) return t;
+  // System/generic tokens do not need quoting.
+  if (/^-|^system-|^(sans-serif|serif|monospace|cursive|fantasy)$/.test(t)) return t;
+  return `"${t.replace(/"/g, "")}", system-ui, sans-serif`;
 }

@@ -499,6 +499,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-text"
+version = "22.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "333dab512ce710ca2d08574c373d246dbeac8b22769e47da4c0e72730ce442b7"
+dependencies = [
+ "core-foundation",
+ "core-graphics",
+ "foreign-types",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1830,6 +1841,8 @@ dependencies = [
 name = "mathmark-app"
 version = "0.1.0"
 dependencies = [
+ "core-foundation",
+ "core-text",
  "mm-ast",
  "mm-eval",
  "mm-export",

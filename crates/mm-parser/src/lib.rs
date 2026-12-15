@@ -26,10 +26,27 @@ impl std::fmt::Display for ParseError {
 }
 impl std::error::Error for ParseError {}
 
-/// Parse a `.calc.md` document into its definitions and tables (in source order).
+/// Parse a `.calc.md` document. Returns the first error, matching the strict
+/// CLI behavior; use [`parse_document_lenient`] to keep going and collect all
+/// errors (the UI does this so one broken line does not blank the sheet).
 pub fn parse_document(source: &str) -> Result<Document, ParseError> {
+    let (doc, errors) = parse_impl(source);
+    match errors.into_iter().next() {
+        Some(first) => Err(first),
+        None => Ok(doc),
+    }
+}
+
+/// Parse a document, collecting every parse error and still returning as much
+/// of the document as possible.
+pub fn parse_document_lenient(source: &str) -> (Document, Vec<ParseError>) {
+    parse_impl(source)
+}
+
+fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
     let registry = UnitRegistry::si();
     let mut doc = Document::default();
+    let mut errors = Vec::new();
     let mut in_fence = false;
     let mut offset = 0usize;
 
@@ -48,8 +65,10 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
                 let mut line_off = offset + line_len;
                 while j < lines.len() && !lines[j].trim_start().starts_with("```") {
                     let l = lines[j].trim_end_matches(['\r', '\n']);
-                    if let Some(def) = parse_definition_text(&registry, l.trim(), line_off)? {
-                        doc.blocks.push(Block::Definition(def));
+                    match parse_definition_text(&registry, l.trim(), line_off) {
+                        Ok(Some(def)) => doc.blocks.push(Block::Definition(def)),
+                        Ok(None) => {}
+                        Err(e) => errors.push(e),
                     }
                     line_off += lines[j].len();
                     j += 1;
@@ -106,8 +125,10 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
                 i += 1;
             }
             offset = block_offset;
-            if let Some(table) = parse_table(&registry, &block)? {
-                doc.blocks.push(Block::Table(table));
+            match parse_table(&registry, &block) {
+                Ok(Some(table)) => doc.blocks.push(Block::Table(table)),
+                Ok(None) => {}
+                Err(e) => errors.push(e),
             }
             continue;
         }
@@ -115,8 +136,10 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         // Plot directive: `@plot(...)`.
         if let Some(rest) = trimmed.strip_prefix("@plot") {
             if let Some(inner) = directive_body(rest) {
-                doc.blocks
-                    .push(Block::Plot(parse_plot_directive(&registry, inner, offset)?));
+                match parse_plot_directive(&registry, inner, offset) {
+                    Ok(plot) => doc.blocks.push(Block::Plot(plot)),
+                    Err(e) => errors.push(e),
+                }
             }
             offset += line_len;
             i += 1;
@@ -132,10 +155,10 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
                 directive.push_str(lines[j].trim_end_matches(['\r', '\n']).trim());
                 j += 1;
             }
-            doc.blocks
-                .push(Block::GeneratedTable(parse_generated_table_directive(
-                    &registry, &directive, offset,
-                )?));
+            match parse_generated_table_directive(&registry, &directive, offset) {
+                Ok(table) => doc.blocks.push(Block::GeneratedTable(table)),
+                Err(e) => errors.push(e),
+            }
             offset += lines[i..j].iter().map(|l| l.len()).sum::<usize>();
             i = j;
             continue;
@@ -165,8 +188,10 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
             }
             for (code_start, code) in spans {
                 let abs = offset + code_start;
-                if let Some(def) = parse_definition_text(&registry, code, abs)? {
-                    doc.blocks.push(Block::Definition(def));
+                match parse_definition_text(&registry, code, abs) {
+                    Ok(Some(def)) => doc.blocks.push(Block::Definition(def)),
+                    Ok(None) => {}
+                    Err(e) => errors.push(e),
                 }
             }
         }
@@ -174,7 +199,7 @@ pub fn parse_document(source: &str) -> Result<Document, ParseError> {
         i += 1;
     }
 
-    Ok(doc)
+    (doc, errors)
 }
 
 /// Remove inline `` `code` `` spans from a line, keeping the surrounding prose.

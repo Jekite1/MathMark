@@ -435,7 +435,7 @@ pub fn svg(plot: &PlotData, width: f64, height: f64) -> String {
     out.push_str(&format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n"
     ));
-    out.push_str("  <style>text{font-family:system-ui;font-size:11px;fill:#444}.axis{stroke:#888;stroke-width:1}.tick{stroke:#ccc;stroke-width:1}.line{fill:none;stroke:#2563eb;stroke-width:2}.dot{fill:#2563eb}</style>\n");
+    out.push_str("  <style>text{font-family:system-ui;font-size:11px;fill:var(--plot-text,#444)}.axis{stroke:var(--plot-axis,#888);stroke-width:1}.tick{stroke:var(--plot-tick,#ccc);stroke-width:1}.line{fill:none;stroke:var(--plot-line,#2563eb);stroke-width:2}.dot{fill:var(--plot-dot,#2563eb)}</style>\n");
     out.push_str(&format!(
         "  <rect x=\"{pad_left}\" y=\"{pad_top}\" width=\"{plot_w}\" height=\"{plot_h}\" fill=\"none\" class=\"axis\"/>\n"
     ));
