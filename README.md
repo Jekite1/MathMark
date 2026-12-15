@@ -1,75 +1,46 @@
 # Development
 
-Your new workspace contains a member crate for each of the web, desktop and mobile platforms, a `ui` crate for shared components and a `api` crate for shared backend logic:
+MathMark is a single shared application with thin platform entrypoints. The workspace contains a shared `mathmark` crate with all UI, views, routes, assets and styles, platform crates that only launch the shared `App`, and an `api` crate for shared backend logic:
 
 ```
-your_project/
-├─ README.md
-├─ Cargo.toml
-└─ packages/
-   ├─ web/
-   │  └─ ... # Web specific UI/logic
-   ├─ desktop/
-   │  └─ ... # Desktop specific UI/logic
-   ├─ mobile/
-   │  └─ ... # Mobile specific UI/logic
-   ├─ api/
-   │  └─ ... # All shared server logic
-   └─  ui/
-      └─ ... # Component shared between multiple platforms
+packages/
+├─ mathmark/ # Shared application: App, routes, views, components, assets
+│  ├─ assets/
+│  └─ src/
+│     ├─ main.rs # Shared App and Route definitions
+│     ├─ lib.rs
+│     └─ views/ # Shared route views
+├─ web/ # Web-specific entrypoint
+├─ desktop/ # Desktop-specific entrypoint and Dioxus.toml
+├─ mobile/ # Mobile-specific entrypoint
+└─ api/ # Shared server functions
 ```
 
 ## Platform crates
 
-Each platform crate contains the entry point for the platform, and any assets, components and dependencies that are specific to that platform. For example, the desktop crate in the workspace looks something like this:
+Each platform crate contains only the platform entrypoint (`src/main.rs`) and platform-specific configuration/dependencies. The entrypoint launches the shared `mathmark::App`:
 
-```
-desktop/ # The desktop crate contains all platform specific UI, logic and dependencies for the desktop app
-├─ assets/ # Assets used by the desktop app - Any platform specific assets should go in this folder
-├─ src/
-│  ├─ main.rs # The entrypoint for the desktop app. It also defines the routes for the desktop platform
-│  ├─ views/ # The views each route will render in the desktop version of the app
-│  │  ├─ mod.rs # Defines the module for the views route and re-exports the components for each route
-│  │  ├─ blog.rs # The component that will render at the /blog/:id route
-│  │  ├─ home.rs # The component that will render at the / route
-├─ Cargo.toml # The desktop crate's Cargo.toml - This should include all desktop specific dependencies
+```rust
+use mathmark::App;
+
+fn main() {
+    dioxus::launch(App);
+}
 ```
 
-When you start developing with the workspace setup each of the platform crates will look almost identical. The UI starts out exactly the same on all platforms. However, as you continue developing your application, this setup makes it easy to let the views for each platform change independently.
+## Shared application
 
-## Shared UI crate
-
-The workspace contains a `ui` crate with components that are shared between multiple platforms. You should put any UI elements you want to use in multiple platforms in this crate. You can also put some shared client side logic in this crate, but be careful to not pull in platform specific dependencies. The `ui` crate starts out something like this:
-
-```
-ui/
-├─ src/
-│  ├─ lib.rs # The entrypoint for the ui crate
-│  ├─ hero.rs # The Hero component that will be used in every platform
-│  ├─ echo.rs # The shared echo component that communicates with the server
-│  ├─ navbar.rs # The Navbar component that will be used in the layout of every platform's router
-```
+The `mathmark` crate contains the shared `App` component, router, shared components and views. Assets are also stored in `packages/mathmark/assets` so every platform uses the same resources.
 
 ## Shared backend logic
 
-The workspace contains a `api` crate with shared backend logic. This crate defines all of the shared server functions for all platforms. Server functions are async functions that expose a public API on the server. They can be called like a normal async function from the client. When you run `dx serve`, all of the server functions will be collected in the server build and hosted on a public API for the client to call. The `api` crate starts out something like this:
-
-```
-api/
-├─ src/
-│  ├─ lib.rs # Exports a server function that echos the input string
-```
+The `api` crate contains shared fullstack server functions. During a `dx serve` build, server functions are collected into the server build and exposed to the client.
 
 ### Serving Your App
 
-Navigate to the platform crate of your choice:
-```bash
-cd web
-```
-
-and serve:
+Navigate to the platform crate of your choice and serve it with `dx serve`:
 
 ```bash
+cd packages/web
 dx serve
 ```
-

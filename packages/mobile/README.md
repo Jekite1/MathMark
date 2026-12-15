@@ -1,29 +1,16 @@
-# Development
+# Mobile
 
-The mobile crate defines the entrypoint for the mobile app along with any assets, components and dependencies that are specific to mobile builds. The mobile crate starts out something like this:
+The mobile crate is the thin mobile entrypoint. It launches the shared `mathmark::App` from `src/main.rs`. All views, assets and shared UI live in `packages/mathmark`.
 
-```
-mobile/
-├─ assets/ # Assets used by the mobile app - Any platform specific assets should go in this folder
-├─ src/
-│  ├─ main.rs # The entrypoint for the mobile app.It also defines the routes for the mobile platform
-│  ├─ views/ # The views each route will render in the mobile version of the app
-│  │  ├─ mod.rs # Defines the module for the views route and re-exports the components for each route
-│  │  ├─ blog.rs # The component that will render at the /blog/:id route
-│  │  ├─ home.rs # The component that will render at the / route
-├─ Cargo.toml # The mobile crate's Cargo.toml - This should include all mobile specific dependencies
-```
+## Features
 
-## Dependencies
-Since you have fullstack enabled, the mobile crate will be built two times:
-1. Once for the server build with the `server` feature enabled
-2. Once for the client build with the `mobile` feature enabled
+The crate is built twice with fullstack:
+1. Server build with `server` enabled.
+2. Client build with `mobile` enabled.
 
-You should make all mobile specific dependencies optional and only enabled in the `mobile` feature. This will ensure that the server builds don't pull in mobile specific dependencies which cuts down on build times significantly.
+### Serving
 
-### Serving Your Mobile App
-
-Mobile platforms are shared in a single crate. To serve mobile, you need to explicitly set your target device to `android` or `ios`:
+Set the target platform to `android` or `ios`:
 
 ```bash
 dx serve --platform android

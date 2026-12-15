@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-    "packages/ui",
+    "packages/mathmark",
     "packages/web",
     "packages/desktop",
     "packages/mobile",
@@ -12,5 +12,5 @@ members = [
 dioxus = { version = "0.7.1" }
 
 # workspace
-ui = { path = "packages/ui" }
+mathmark = { path = "packages/mathmark" }
 api = { path = "packages/api" }

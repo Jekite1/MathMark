@@ -1,29 +1,14 @@
-# Development
+# Desktop
 
-The desktop crate defines the entrypoint for the desktop app along with any assets, components and dependencies that are specific to desktop builds. The desktop crate starts out something like this:
+The desktop crate is the thin desktop entrypoint. It launches the shared `mathmark::App` from `src/main.rs` and keeps desktop-specific configuration (`Dioxus.toml`). All views, assets and shared UI live in `packages/mathmark`.
 
-```
-desktop/
-├─ assets/ # Assets used by the desktop app - Any platform specific assets should go in this folder
-├─ src/
-│  ├─ main.rs # The entrypoint for the desktop app.It also defines the routes for the desktop platform
-│  ├─ views/ # The views each route will render in the desktop version of the app
-│  │  ├─ mod.rs # Defines the module for the views route and re-exports the components for each route
-│  │  ├─ blog.rs # The component that will render at the /blog/:id route
-│  │  ├─ home.rs # The component that will render at the / route
-├─ Cargo.toml # The desktop crate's Cargo.toml - This should include all desktop specific dependencies
-```
+## Features
 
-## Dependencies
-Since you have fullstack enabled, the desktop crate will be built two times:
-1. Once for the server build with the `server` feature enabled
-2. Once for the client build with the `desktop` feature enabled
+The crate is built twice with fullstack:
+1. Server build with `server` enabled.
+2. Client build with `desktop` enabled.
 
-You should make all desktop specific dependencies optional and only enabled in the `desktop` feature. This will ensure that the server builds don't pull in desktop specific dependencies which cuts down on build times significantly.
-
-### Serving Your Desktop App
-
-You can start your desktop app with the following command:
+### Serving
 
 ```bash
 dx serve

@@ -1,0 +1,11 @@
+[package]
+name = "mathmark"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dioxus = { workspace = true, features = ["router", "fullstack"] }
+api = { workspace = true }
+
+[features]
+server = ["api/server", "dioxus/server"]
