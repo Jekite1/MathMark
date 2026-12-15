@@ -10,6 +10,8 @@
   import { EditorView, Decoration, keymap, type DecorationSet } from "@codemirror/view";
   import { basicSetup } from "codemirror";
   import { markdown } from "@codemirror/lang-markdown";
+  import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+  import { tags } from "@lezer/highlight";
   import {
     autocompletion,
     acceptCompletion,
@@ -36,6 +38,7 @@
     variables?: string[];
     highlights?: { from: number; to: number }[];
     onInput?: (v: string) => void;
+    onCursor?: (offset: number) => void;
   }
 
   let {
@@ -45,9 +48,26 @@
     variables = [],
     highlights = [],
     onInput = () => {},
+    onCursor = () => {},
   }: Props = $props();
 
   const COMMANDS = ["@plot", "@table", "@calc"];
+
+  // Theme-driven markdown highlighting. The default CodeMirror light palette
+  // is unreadable on dark backgrounds, so every token reads its color from
+  // the active theme variables (checked by scripts/contrast-check.mjs).
+  const mathHighlight = HighlightStyle.define([
+    { tag: [tags.keyword, tags.operatorKeyword, tags.controlKeyword], color: "var(--syntax-keyword)" },
+    { tag: [tags.string, tags.special(tags.string)], color: "var(--syntax-string)" },
+    { tag: [tags.heading, tags.heading1, tags.heading2, tags.heading3], color: "var(--syntax-heading)", fontWeight: "700" },
+    { tag: [tags.link, tags.url], color: "var(--syntax-link)", textDecoration: "underline" },
+    { tag: [tags.emphasis], fontStyle: "italic" },
+    { tag: [tags.strong], fontWeight: "700" },
+    { tag: [tags.monospace, tags.comment, tags.quote, tags.meta], color: "var(--syntax-comment)" },
+    { tag: [tags.processingInstruction, tags.contentSeparator, tags.list], color: "var(--syntax-markup)" },
+    { tag: [tags.number, tags.bool, tags.atom], color: "var(--syntax-number)" },
+    { tag: [tags.tagName, tags.attributeName], color: "var(--syntax-tag)" },
+  ]);
 
   // Shared mutable state read by the decoration field and completion source.
   const live = {
@@ -128,6 +148,43 @@
 
   function refresh() {
     if (view) view.dispatch({ effects: refreshDecorations.of(null) });
+  }
+
+  /** Wrap the current selection (or insert a placeholder) with markers. */
+  export function formatWrap(prefix: string, suffix: string, placeholder = "text") {
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to);
+    if (from === to) {
+      const insert = `${prefix}${placeholder}${suffix}`;
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + prefix.length, head: from + prefix.length + placeholder.length },
+        scrollIntoView: true,
+      });
+    } else {
+      view.dispatch({
+        changes: { from, to, insert: `${prefix}${text}${suffix}` },
+        selection: {
+          anchor: from + prefix.length,
+          head: from + prefix.length + text.length,
+        },
+        scrollIntoView: true,
+      });
+    }
+    view.focus();
+  }
+
+  /** Return the current editor selection (character offsets + text). */
+  export function getSelectedText() {
+    if (!view) return { from: 0, to: 0, text: "" };
+    const { from, to } = view.state.selection.main;
+    return { from, to, text: view.state.sliceDoc(from, to) };
+  }
+
+  /** Cursor offset in the current document. */
+  export function getCursor(): number {
+    return view ? view.state.selection.main.head : 0;
   }
 
   /** Insert text at the current cursor, replacing the selection. */
@@ -330,6 +387,7 @@
   onMount(() => {
     const updateListener = EditorView.updateListener.of((update) => {
       if (update.docChanged) onInput(update.state.doc.toString());
+      if (update.selectionSet || update.docChanged) onCursor(update.state.selection.main.head);
     });
 
     const contextMenu = EditorView.domEventHandlers({
@@ -379,6 +437,7 @@
       state: EditorState.create({
         doc: value,
         extensions: [
+          Prec.high(syntaxHighlighting(mathHighlight)),
           basicSetup,
           markdown(),
           autocompletion({ override: [mathmarkCompletions] }),
@@ -574,7 +633,7 @@
     border-radius: 2px;
   }
   .editor :global(.cm-error) {
-    text-decoration: underline wavy #e11;
+    text-decoration: underline wavy var(--error-text, #991b1b);
     text-decoration-skip-ink: none;
   }
   .ctx-menu {

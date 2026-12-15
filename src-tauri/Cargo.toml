@@ -1,5 +1,5 @@
 [package]
-name = "mathmark-app"
+name = "mathmark-desktop"
 version = "0.1.0"
 description = "MathMark engineering calculation notebook"
 authors = ["Jekite1"]
@@ -9,6 +9,10 @@ license = "MIT"
 [lib]
 name = "mathmark_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "MathMark"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -20,12 +24,16 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 mm-ast = { workspace = true }
+mm-util = { workspace = true }
 mm-parser = { workspace = true }
 mm-eval = { workspace = true }
 mm-units = { workspace = true }
 mm-table = { workspace = true }
 mm-plot = { workspace = true }
 mm-export = { workspace = true }
+zip = "9.9.0"
+quick-xml = "0.42.0"
+pdf-extract = "0.12.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-text = "22.0.0"

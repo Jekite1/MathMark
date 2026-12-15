@@ -9,6 +9,8 @@
     onEditDefinition = () => {},
     onEditCell = () => {},
     onReplaceText = () => {},
+    onTableStyle = () => {},
+    onAlignText = () => {},
   }: {
     projection: Projection;
     showSubstituted?: boolean;
@@ -22,14 +24,47 @@
       y: number,
     ) => void;
     onReplaceText?: (start: number, end: number, text: string) => void;
+    onTableStyle?: (start: number, layout: string, align: string) => void;
+    onAlignText?: (align: string, blockStart?: number) => void;
   } = $props();
 
   // In-place (Word-like) editing of headings and paragraphs.
-  let inline = $state<{ start: number; end: number; text: string } | null>(null);
+  let inline = $state<{
+    start: number;
+    end: number;
+    text: string;
+    align: string;
+  } | null>(null);
+  let inlineEl: HTMLTextAreaElement | undefined = $state();
 
-  function startInline(start: number, end: number, text: string) {
-    inline = { start, end, text };
+  function startInline(start: number, end: number, text: string, align = "left") {
+    inline = { start, end, text, align };
   }
+
+  /** Wrap the current selection in the inline textarea (per-character formatting). */
+  function wrapInline(prefix: string, suffix: string, placeholder = "text") {
+    if (!inline || !inlineEl) return;
+    const s = inlineEl.selectionStart;
+    const e = inlineEl.selectionEnd;
+    const selected = inline.text.slice(s, e) || placeholder;
+    const next = inline.text.slice(0, s) + prefix + selected + suffix + inline.text.slice(e);
+    inline = { ...inline, text: next };
+    const anchor = s + prefix.length;
+    const head = anchor + selected.length;
+    requestAnimationFrame(() => {
+      inlineEl?.focus();
+      inlineEl?.setSelectionRange(anchor, head);
+    });
+  }
+
+  const INLINE_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 40];
+  const INLINE_ALIGN = ["left", "center", "right", "justify"];
+  const ALIGN_LABEL: Record<string, string> = {
+    left: "Left",
+    center: "Center",
+    right: "Right",
+    justify: "Justify",
+  };
 
   function commitInline() {
     if (inline) {
@@ -43,19 +78,29 @@
   }
 
   function focusInline(node: HTMLTextAreaElement) {
+    inlineEl = node;
     queueMicrotask(() => {
       node.focus();
       node.setSelectionRange(node.value.length, node.value.length);
     });
   }
 
-  // Render the common inline markdown attributes inside prose.
+  // Render the common inline markdown attributes inside prose. Only a small
+  // allow-list of inline HTML is re-enabled after escaping (font sizes,
+  // underline, strikethrough).
   function inlineMarkdown(s: string): string {
     const esc = s
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
     return esc
+      .replace(
+        /&lt;span style="font-size:\s*(\d+(?:\.\d+)?)(px|pt|em|%)"&gt;/g,
+        '<span style="font-size:$1$2">',
+      )
+      .replace(/&lt;\/span&gt;/g, "</span>")
+      .replace(/&lt;(\/?)(u|s|sup|sub)&gt;/g, "<$1$2>")
+      .replace(/~~([^~]+)~~/g, "<s>$1</s>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>")
       .replace(/`([^`]+)`/g, "<code>$1</code>");
@@ -74,8 +119,42 @@
   {#each projection.blocks as block}
     {#if block.type === "heading"}
       {#if inline && inline.start === block.start && block.end > block.start}
+        <div class="inline-tools" role="toolbar" aria-label="Inline formatting">
+          {#each [["**", "**", "bold", "B", ""], ["*", "*", "italic", "I", ""], ["<u>", "</u>", "text", "U", ""], ["<span style=\"font-size:18px\">", "</span>", "text", "18px", ""]] as [pre, suf, ph, label, cls]}
+            <button type="button" title={ph} class={cls} onmousedown={(e) => e.preventDefault()} onclick={() => wrapInline(pre, suf, ph)}>{label}</button>
+          {/each}
+          <select
+            aria-label="Font size"
+            value=""
+            onmousedown={(e) => e.stopPropagation()}
+            onchange={(e) => {
+              const v = e.currentTarget.value;
+              if (v) wrapInline(`<span style="font-size:${v}px">`, "</span>", "text");
+              e.currentTarget.value = "";
+            }}
+          >
+            <option value="">Size</option>
+            {#each INLINE_SIZES as size}
+              <option value={size}>{size}px</option>
+            {/each}
+          </select>
+          {#each INLINE_ALIGN as a}
+            <button
+              type="button"
+              title={`Align ${a}`}
+              class:active={block.align === a}
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => {
+                if (inline) onReplaceText(block.start, block.end, inline.text);
+                onAlignText(a, block.start);
+                inline = null;
+              }}
+            >{ALIGN_LABEL[a]}</button>
+          {/each}
+        </div>
         <textarea
           class="inline-text heading h{block.level}"
+          style={`text-align:${block.align}`}
           bind:value={inline.text}
           rows={1}
           use:focusInline
@@ -93,20 +172,57 @@
       {:else if block.end > block.start}
         <button
           type="button"
-          class="text-block heading h{block.level}"
+          class="text-block heading h{block.level} align-{block.align}"
           data-edit-trigger
           title="Click to edit"
-          onclick={() => startInline(block.start, block.end, block.text)}
+          style={`text-align:${block.align}`}
+          onclick={() => startInline(block.start, block.end, block.text, block.align)}
         >
           {@html inlineMarkdown(block.text)}
         </button>
       {:else}
-        <svelte:element this={`h${block.level}`}>{@html inlineMarkdown(block.text)}</svelte:element>
+        <svelte:element this={`h${block.level}`} style={`text-align:${block.align}`}
+          >{@html inlineMarkdown(block.text)}</svelte:element
+        >
       {/if}
     {:else if block.type === "paragraph"}
       {#if inline && inline.start === block.start && block.end > block.start}
+        <div class="inline-tools" role="toolbar" aria-label="Inline formatting">
+          {#each [["**", "**", "bold", "B"], ["*", "*", "italic", "I"], ["<u>", "</u>", "text", "U"]] as [pre, suf, ph, label]}
+            <button type="button" title={ph} onmousedown={(e) => e.preventDefault()} onclick={() => wrapInline(pre, suf, ph)}>{label}</button>
+          {/each}
+          <select
+            aria-label="Font size"
+            value=""
+            onmousedown={(e) => e.stopPropagation()}
+            onchange={(e) => {
+              const v = e.currentTarget.value;
+              if (v) wrapInline(`<span style="font-size:${v}px">`, "</span>", "text");
+              e.currentTarget.value = "";
+            }}
+          >
+            <option value="">Size</option>
+            {#each INLINE_SIZES as size}
+              <option value={size}>{size}px</option>
+            {/each}
+          </select>
+          {#each INLINE_ALIGN as a}
+            <button
+              type="button"
+              title={`Align ${a}`}
+              class:active={block.align === a}
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => {
+                if (inline) onReplaceText(block.start, block.end, inline.text);
+                onAlignText(a, block.start);
+                inline = null;
+              }}
+            >{ALIGN_LABEL[a]}</button>
+          {/each}
+        </div>
         <textarea
           class="inline-text para"
+          style={`text-align:${block.align}`}
           bind:value={inline.text}
           rows={2}
           use:focusInline
@@ -127,12 +243,13 @@
           class="text-block para"
           data-edit-trigger
           title="Click to edit"
-          onclick={() => startInline(block.start, block.end, block.text)}
+          style={`text-align:${block.align}`}
+          onclick={() => startInline(block.start, block.end, block.text, block.align)}
         >
           {@html inlineMarkdown(block.text)}
         </button>
       {:else}
-        <p>{@html inlineMarkdown(block.text)}</p>
+        <p style={`text-align:${block.align}`}>{@html inlineMarkdown(block.text)}</p>
       {/if}
     {:else if block.type === "definition"}
       <button
@@ -171,7 +288,11 @@
         {/if}
       </button>
     {:else if block.type === "table"}
-      <Table table={block.table} {onEditCell} />
+      <Table
+        table={block.table}
+        {onEditCell}
+        onStyleChange={(layout, align) => onTableStyle(block.table.start, layout, align)}
+      />
     {:else if block.type === "plot"}
       <section class="plot">{@html block.svg}</section>
     {/if}
@@ -186,6 +307,9 @@
     font-size: var(--output-size);
     line-height: 1.55;
     color: var(--text, #1a1a1a);
+  }
+  :global(h1), :global(h2), :global(h3), :global(h4), :global(h5), :global(h6) {
+    color: var(--text);
   }
   :global(h1) {
     font-size: 1.55em;
@@ -253,6 +377,36 @@
   }
   .text-block.para {
     color: var(--muted, #444);
+  }
+  .inline-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    margin-top: 0.25rem;
+    padding: 3px;
+    width: fit-content;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel-alt);
+  }
+  .inline-tools button,
+  .inline-tools select {
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 11.5px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .inline-tools button:hover,
+  .inline-tools select:hover {
+    background: var(--hover);
+  }
+  .inline-tools button.active {
+    background: var(--accent);
+    color: var(--accent-fg);
   }
   .inline-text {
     display: block;
@@ -331,7 +485,7 @@
     text-align: left;
   }
   .def-line.sub {
-    opacity: 0.58;
+    color: var(--muted);
   }
   .def-line.res {
     font-weight: 600;
@@ -341,20 +495,20 @@
   }
   .def-deps {
     font-size: 0.72em;
-    color: #9aa0aa;
+    color: var(--muted);
     font-family: ui-monospace, monospace;
     padding-left: 0.2em;
     margin-top: 1px;
   }
   .diagnostics {
-    border: 1px solid #f0c0c0;
-    background: #fff0f0;
+    border: 1px solid var(--error-border, #f0c0c0);
+    background: var(--error-bg, #fff0f0);
     border-radius: 4px;
     padding: 0.5rem 0.75rem;
     margin-bottom: 1rem;
   }
   .diag {
-    color: #b00;
+    color: var(--error-text, #991b1b);
     font-family: ui-monospace, monospace;
     font-size: 13px;
   }

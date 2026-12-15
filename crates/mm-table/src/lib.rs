@@ -330,6 +330,8 @@ mod tests {
                     span: dummy_span(),
                 },
             ]],
+            style: Default::default(),
+            span: dummy_span(),
         };
         let ev = Evaluator::new();
         assert!(evaluate(&table, &ev).is_err());
@@ -377,6 +379,8 @@ mod tests {
                     span: dummy_span(),
                 },
             ]],
+            style: Default::default(),
+            span: dummy_span(),
         };
         let ev = Evaluator::new();
         let result = evaluate(&table, &ev).unwrap();

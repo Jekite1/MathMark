@@ -242,8 +242,8 @@
     border-left: 1px solid var(--border, #ccc);
   }
   .segmented button.active {
-    background: #2563eb;
-    color: #fff;
+    background: var(--accent);
+    color: var(--accent-fg);
   }
   .check {
     display: flex;
@@ -336,11 +336,11 @@
     background: var(--hover, #f0f0f0);
   }
   .foot .primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
   }
   .foot .primary:hover {
-    background: #1d4ed8;
+    filter: brightness(0.94);
   }
 </style>

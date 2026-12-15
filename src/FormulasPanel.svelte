@@ -315,7 +315,7 @@
   .star {
     border: none;
     background: none;
-    color: #b6bcc8;
+    color: var(--muted);
     cursor: pointer;
     font-size: 14px;
     padding: 4px 6px;
@@ -387,8 +387,8 @@
     cursor: pointer;
   }
   .add-actions .primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
   }
 </style>

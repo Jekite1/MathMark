@@ -1,12 +1,16 @@
 CARGO ?= cargo
 
-.PHONY: build test run eval weir fmt clippy clean
+.PHONY: build test test-ui run eval weir fmt clippy clean
 
 build:
 	$(CARGO) build
 
 test:
 	$(CARGO) test
+
+test-ui:
+	node scripts/contrast-check.mjs
+	pnpm check
 
 run:
 	$(CARGO) run -p mm-cli -- $(ARGS)

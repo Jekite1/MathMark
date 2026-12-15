@@ -84,7 +84,42 @@ computing every column formula at each step — no autofill, no manual transpose
 
 ## Exports
 
-- `mathmark export file.calc.md` — self-contained HTML.
-- `mathmark typst file.calc.md` — Typst document with tables and CeTZ plots.
-- `mathmark latex file.calc.md` — LaTeX document with tables (`\multicolumn`
+- `mm export file.calc.md` — self-contained HTML.
+- `mm typst file.calc.md` — Typst document with tables and CeTZ plots.
+- `mm latex file.calc.md` — LaTeX document with tables (`\multicolumn`
   for groups) and `pgfplots` figures.
+
+## Presentation directives
+
+Alignment and table layout are stored as invisible HTML comment directives
+right above the block they affect, so files stay readable Markdown and work
+well with Git diffs:
+
+```markdown
+<!-- @align center -->
+# Centered heading
+
+<!-- @table layout=fixed align=right -->
+| H [m] | Q [m³/s] |
+| :--- | :--- |
+| 0.5 | 1.2 |
+```
+
+- `@align` values: `left` (default), `center`, `right`, `justify`.
+- `@table layout` values: `hug` (default, shrink to content), `fill` (fill
+  available width), `fixed` (fill with equal fixed columns).
+- `@table align` values: `left`, `center`, `right`.
+
+## Inline formatting
+
+Prose supports `**bold**`, `*italic*`, `` `inline code` ``, `~~strike~~`,
+`<u>underline</u>`, `<sup>sup</sup>`, `<sub>sub</sub>` and per-character font
+sizes via `<span style="font-size:18px">…</span>`. The toolbar and inline text
+editor wrap the current selection in these markers (bold, italic, underline,
+strikethrough, code, font size, headings, lists, quotes and alignment).
+
+## Importing documents
+
+The open dialog and sidebar accept `.txt`, `.csv`, `.docx`, `.xlsx` and `.pdf`
+files and convert them to `.calc.md`. "Import" / `File > Import into Document…`
+(`⌘⇧I`) inserts the converted content into the current document instead.

@@ -325,8 +325,8 @@
     background: var(--hover, #f0f0f0);
   }
   .foot .primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
   }
 </style>

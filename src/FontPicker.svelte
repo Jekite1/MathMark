@@ -13,6 +13,7 @@
   let fonts = $state<string[]>([]);
   let open = $state(false);
   let query = $state("");
+  let active = $state(0);
   let inputEl: HTMLInputElement | undefined = $state();
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -40,8 +41,18 @@
     open = false;
   }
 
-  function commitFirst() {
-    if (filtered.length > 0) pick(filtered[0]);
+  function commitActive() {
+    const name = filtered[Math.min(active, filtered.length - 1)];
+    if (name) pick(name);
+    else if (query.trim()) pick(query.trim());
+  }
+
+  function onBlur() {
+    blurTimer = setTimeout(() => {
+      open = false;
+      const typed = query.trim();
+      if (typed && typed !== value) onChange(typed);
+    }, 130);
   }
 </script>
 
@@ -55,18 +66,26 @@
       clearTimeout(blurTimer);
       open = true;
     }}
-    onblur={() => {
-      blurTimer = setTimeout(() => (open = false), 130);
+    onblur={onBlur}
+    oninput={() => {
+      open = true;
+      active = 0;
     }}
-    oninput={() => (open = true)}
     onkeydown={(e) => {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         open = true;
+        if (filtered.length) active = (active + 1) % filtered.length;
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        open = true;
+        if (filtered.length) active = (active - 1 + filtered.length) % filtered.length;
       } else if (e.key === "Enter") {
         e.preventDefault();
-        commitFirst();
+        commitActive();
       } else if (e.key === "Escape") {
+        e.preventDefault();
+        query = value;
         open = false;
         inputEl?.blur();
       }
@@ -77,8 +96,13 @@
       {#if filtered.length === 0}
         <div class="fp-empty">No fonts found</div>
       {:else}
-        {#each filtered as f}
-          <button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => pick(f)}>
+        {#each filtered as f, i}
+          <button
+            type="button"
+            class:active={i === active}
+            onmousedown={(e) => e.preventDefault()}
+            onclick={() => pick(f)}
+          >
             <span class="fp-name" style={`font-family:"${f}", sans-serif`}>{f}</span>
           </button>
         {/each}
@@ -130,7 +154,8 @@
     cursor: pointer;
     font-size: 13px;
   }
-  .fp-list button:hover {
+  .fp-list button:hover,
+  .fp-list button.active {
     background: var(--hover-soft, #f0f4ff);
   }
   .fp-name {

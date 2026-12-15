@@ -64,11 +64,85 @@ pub struct Definition {
     pub span: Span,
 }
 
+/// Text alignment for headings and paragraphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+impl Align {
+    /// Parse an alignment keyword; returns `None` for unknown values.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "left" => Some(Self::Left),
+            "center" | "centre" => Some(Self::Center),
+            "right" => Some(Self::Right),
+            "justify" => Some(Self::Justify),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Center => "center",
+            Self::Right => "right",
+            Self::Justify => "justify",
+        }
+    }
+}
+
+/// How a table sizes itself horizontally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TableLayout {
+    /// Shrink to fit the content and centre/align inside the sheet.
+    #[default]
+    Hug,
+    /// Fill the available width, distributing extra space across columns.
+    Fill,
+    /// Fill the available width with equal, fixed column widths.
+    Fixed,
+}
+
+impl TableLayout {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "hug" | "auto" => Some(Self::Hug),
+            "fill" => Some(Self::Fill),
+            "fixed" => Some(Self::Fixed),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hug => "hug",
+            Self::Fill => "fill",
+            Self::Fixed => "fixed",
+        }
+    }
+}
+
+/// Presentation hints for a table, written as a comment directive above it:
+/// `<!-- @table layout=hug align=center -->`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TableStyle {
+    pub layout: TableLayout,
+    pub align: Align,
+}
+
 /// A markdown table: columns with optional units and data rows of cells.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
     pub columns: Vec<Column>,
     pub rows: Vec<Vec<Cell>>,
+    pub style: TableStyle,
+    /// Byte span covering the table's source lines.
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,8 +212,17 @@ pub struct GeneratedColumn {
 /// A block in a document, in source order.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
-    Heading { level: u8, text: String, span: Span },
-    Paragraph { text: String, span: Span },
+    Heading {
+        level: u8,
+        text: String,
+        span: Span,
+        align: Align,
+    },
+    Paragraph {
+        text: String,
+        span: Span,
+        align: Align,
+    },
     Definition(Definition),
     Table(Table),
     GeneratedTable(GeneratedTable),

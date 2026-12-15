@@ -7,7 +7,7 @@ authors.workspace = true
 description = "MathMark command-line interface."
 
 [[bin]]
-name = "mathmark"
+name = "mm"
 path = "src/main.rs"
 
 [dependencies]

@@ -5,8 +5,8 @@
 //! `@plot`/`@table` directives are recognized and skipped for now.
 
 use mm_ast::{
-    BinOp, Block, Cell, Column, ColumnRef, ColumnTree, Definition, Document, Expr, GeneratedColumn,
-    GeneratedTable, PlotSeries, PlotSpec, Table,
+    Align, BinOp, Block, Cell, Column, ColumnRef, ColumnTree, Definition, Document, Expr,
+    GeneratedColumn, GeneratedTable, PlotSeries, PlotSpec, Table, TableLayout, TableStyle,
 };
 use mm_lexer::{lex, Token, TokenKind};
 use mm_units::{UnitExpr, UnitRegistry};
@@ -49,6 +49,9 @@ fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
     let mut errors = Vec::new();
     let mut in_fence = false;
     let mut offset = 0usize;
+    // Presentation directives written as HTML comments apply to the next block.
+    let mut pending_align: Option<Align> = None;
+    let mut pending_table_style = TableStyle::default();
 
     let lines: Vec<&str> = source.split_inclusive('\n').collect();
     let mut i = 0usize;
@@ -92,6 +95,51 @@ fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
             continue;
         }
 
+        // Comment directive: `<!-- @align center -->`, `<!-- @table layout=hug align=center -->`.
+        if trimmed.starts_with("<!--") && trimmed.ends_with("-->") {
+            let inner = trimmed
+                .trim_start_matches("<!--")
+                .trim_end_matches("-->")
+                .trim();
+            if let Some(rest) = inner
+                .strip_prefix("@align")
+                .or_else(|| inner.strip_prefix("align:"))
+            {
+                if let Some(a) = Align::parse(rest) {
+                    pending_align = Some(a);
+                }
+            } else if let Some(rest) = inner
+                .strip_prefix("@table")
+                .or_else(|| inner.strip_prefix("table:"))
+            {
+                let mut style = TableStyle {
+                    layout: TableLayout::Hug,
+                    align: Align::Left,
+                };
+                for tok in rest.split_whitespace() {
+                    if let Some((k, v)) = tok.split_once('=') {
+                        match k {
+                            "layout" => {
+                                if let Some(l) = TableLayout::parse(v) {
+                                    style.layout = l;
+                                }
+                            }
+                            "align" => {
+                                if let Some(a) = Align::parse(v) {
+                                    style.align = a;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                pending_table_style = style;
+            }
+            offset += line_len;
+            i += 1;
+            continue;
+        }
+
         // Heading.
         let hash_count = trimmed.chars().take_while(|c| *c == '#').count();
         let after: Vec<char> = trimmed.chars().skip(hash_count).collect();
@@ -107,6 +155,7 @@ fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
                     level: hash_count as u8,
                     text,
                     span: Span::new(SourceId(0), start as u32, end as u32),
+                    align: pending_align.take().unwrap_or_default(),
                 });
             }
             offset += line_len;
@@ -124,8 +173,10 @@ fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
                 block_offset += lines[i].len();
                 i += 1;
             }
+            let table_span = Span::new(SourceId(0), block[0].0 as u32, block_offset as u32);
             offset = block_offset;
-            match parse_table(&registry, &block) {
+            let style = std::mem::take(&mut pending_table_style);
+            match parse_table(&registry, &block, style, table_span) {
                 Ok(Some(table)) => doc.blocks.push(Block::Table(table)),
                 Ok(None) => {}
                 Err(e) => errors.push(e),
@@ -155,6 +206,8 @@ fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
                 directive.push_str(lines[j].trim_end_matches(['\r', '\n']).trim());
                 j += 1;
             }
+            pending_align = None;
+            pending_table_style = TableStyle::default();
             match parse_generated_table_directive(&registry, &directive, offset) {
                 Ok(table) => doc.blocks.push(Block::GeneratedTable(table)),
                 Err(e) => errors.push(e),
@@ -175,6 +228,7 @@ fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
                 doc.blocks.push(Block::Paragraph {
                     text: text.to_string(),
                     span: Span::new(SourceId(0), start as u32, end as u32),
+                    align: pending_align.take().unwrap_or_default(),
                 });
             }
         } else {
@@ -184,6 +238,7 @@ fn parse_impl(source: &str) -> (Document, Vec<ParseError>) {
                 doc.blocks.push(Block::Paragraph {
                     text: prose.to_string(),
                     span: Span::new(SourceId(0), 0, 0),
+                    align: pending_align.take().unwrap_or_default(),
                 });
             }
             for (code_start, code) in spans {
@@ -390,6 +445,8 @@ fn split_table_row(line: &str) -> Vec<String> {
 fn parse_table(
     registry: &UnitRegistry,
     block: &[(usize, &str)],
+    style: TableStyle,
+    span: Span,
 ) -> Result<Option<Table>, ParseError> {
     if block.len() < 2 {
         return Ok(None);
@@ -407,7 +464,12 @@ fn parse_table(
         }
         rows.push(row);
     }
-    Ok(Some(Table { columns, rows }))
+    Ok(Some(Table {
+        columns,
+        rows,
+        style,
+        span,
+    }))
 }
 
 fn parse_header_cell(
@@ -1179,5 +1241,40 @@ mod tests {
             other => panic!("expected quantity, got {other:?}"),
         };
         assert_eq!(unit.to_string(), "°C");
+    }
+
+    #[test]
+    fn parses_alignment_and_table_style_directives() {
+        let src = "<!-- @align center -->\n# Centered\n\nBody\n\n<!-- @table layout=fixed align=right -->\n| H [m] | Q |\n| :--- | :--- |\n| 1 | 2 |\n";
+        let doc = parse_document(src).unwrap();
+        match &doc.blocks[0] {
+            Block::Heading { text, align, .. } => {
+                assert_eq!(text, "Centered");
+                assert_eq!(*align, Align::Center);
+            }
+            other => panic!("expected heading, got {other:?}"),
+        }
+        match &doc.blocks[1] {
+            Block::Paragraph { align, .. } => assert_eq!(*align, Align::Left),
+            other => panic!("expected paragraph, got {other:?}"),
+        }
+        match &doc.blocks[2] {
+            Block::Table(table) => {
+                assert_eq!(table.style.layout, TableLayout::Fixed);
+                assert_eq!(table.style.align, Align::Right);
+                assert!(table.span.end > table.span.start);
+            }
+            other => panic!("expected table, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lenient_parse_keeps_good_blocks_after_errors() {
+        let src = "`a = 1`\n| H [m | Q |\n| :--- | :--- |\n| 1 | 2 |\n`b = 2`\n";
+        let (doc, errors) = parse_document_lenient(src);
+        assert!(!errors.is_empty());
+        assert!(parse_document(src).is_err());
+        let names: Vec<_> = doc.definitions().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
     }
 }

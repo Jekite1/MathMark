@@ -70,6 +70,7 @@
   let savedSource = $state<string | null>(null);
   let dirty = $derived(savedSource !== null && source !== savedSource);
   let editor: Editor | undefined = $state();
+  let cursorOffset = $state(0);
   let showSnippets = $state(false);
   let showSettings = $state(false);
   let showTableBuilder = $state(false);
@@ -128,33 +129,68 @@
     timer = setTimeout(compute, 120);
   }
 
-  async function openFile() {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      filters: [{ name: "MathMark", extensions: ["calc.md", "md"] }],
-    });
-    if (typeof path === "string") {
-      try {
+  const IMPORT_EXTENSIONS = ["txt", "pdf", "docx", "xlsx", "csv"];
+
+  function fileExt(path: string): string {
+    const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+    const idx = name.lastIndexOf(".");
+    return idx >= 0 ? name.slice(idx + 1) : "";
+  }
+
+  async function openAny(path: string) {
+    const ext = fileExt(path);
+    try {
+      if (IMPORT_EXTENSIONS.includes(ext)) {
+        source = await invoke<string>("import_file", { path });
+        savedSource = null;
+        currentPath = null;
+        if (mode === "source") mode = "split";
+        await compute();
+      } else {
         source = await invoke<string>("load_file", { path });
         savedSource = source;
         currentPath = path;
         await compute();
-      } catch (e) {
-        console.error(e);
       }
+    } catch (e) {
+      console.error("open failed:", e);
+    }
+  }
+
+  async function openFile() {
+    const path = await open({
+      multiple: false,
+      directory: false,
+      filters: [
+        { name: "MathMark", extensions: ["calc.md", "md"] },
+        { name: "Importable", extensions: IMPORT_EXTENSIONS },
+      ],
+    });
+    if (typeof path === "string") await openAny(path);
+  }
+
+  async function importIntoDocument() {
+    const path = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Importable", extensions: IMPORT_EXTENSIONS }],
+    });
+    if (typeof path !== "string") return;
+    try {
+      const markdown = await invoke<string>("import_file", { path });
+      if (mode === "sheet") {
+        mode = "split";
+        await tick();
+      }
+      const sep = source.length > 0 && !source.endsWith("\n") ? "\n\n" : "\n";
+      editor?.insertText(sep + markdown.trim() + "\n");
+    } catch (e) {
+      console.error("import failed:", e);
     }
   }
 
   async function openPath(path: string) {
-    try {
-      source = await invoke<string>("load_file", { path });
-      savedSource = source;
-      currentPath = path;
-      await compute();
-    } catch (e) {
-      console.error(e);
-    }
+    await openAny(path);
   }
 
   async function saveFile() {
@@ -236,6 +272,121 @@
   function onReplaceText(start: number, end: number, text: string) {
     source = source.slice(0, start) + text + source.slice(end);
     compute();
+  }
+
+  // ---- Word-like text formatting toolbar ---------------------------------
+  async function wrapFormat(prefix: string, suffix: string, placeholder: string) {
+    if (mode === "sheet") {
+      mode = "split";
+      await tick();
+    }
+    editor?.formatWrap(prefix, suffix, placeholder);
+  }
+
+  const FONT_SIZES = [12, 13, 14, 16, 18, 20, 24, 28, 32, 40, 48];
+
+  function applyFontSize(px: number) {
+    wrapFormat(`<span style="font-size:${px}px">`, "</span>", "text");
+  }
+
+  const ALIGN_BUTTONS: { id: string; title: string; icon: string }[] = [
+    {
+      id: "left",
+      title: "Align left",
+      icon: '<svg viewBox="0 0 16 16" width="13" height="13"><path stroke="currentColor" stroke-width="1.5" d="M2 3h12M2 6.5h8M2 10h12M2 13.5h8"/></svg>',
+    },
+    {
+      id: "center",
+      title: "Align center",
+      icon: '<svg viewBox="0 0 16 16" width="13" height="13"><path stroke="currentColor" stroke-width="1.5" d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg>',
+    },
+    {
+      id: "right",
+      title: "Align right",
+      icon: '<svg viewBox="0 0 16 16" width="13" height="13"><path stroke="currentColor" stroke-width="1.5" d="M2 3h12M6 6.5h8M2 10h12M6 13.5h8"/></svg>',
+    },
+    {
+      id: "justify",
+      title: "Justify",
+      icon: '<svg viewBox="0 0 16 16" width="13" height="13"><path stroke="currentColor" stroke-width="1.5" d="M2 3h12M2 6.5h12M2 10h12M2 13.5h12"/></svg>',
+    },
+  ];
+
+  /** Replace the directive comment immediately above `lineStart`, or insert one. */
+  function directiveEdit(lineStart: number, pattern: RegExp, directive: string) {
+    const prevStart = lineStart <= 1 ? 0 : source.lastIndexOf("\n", lineStart - 2) + 1;
+    const hasPrev = lineStart > 0;
+    const prevLine = hasPrev ? source.slice(prevStart, lineStart - 1).trim() : "";
+    if (hasPrev && pattern.test(prevLine)) {
+      source = source.slice(0, prevStart) + directive + "\n" + source.slice(lineStart);
+    } else {
+      source = source.slice(0, lineStart) + directive + "\n" + source.slice(lineStart);
+    }
+  }
+
+  function setAlign(align: string, blockStart?: number) {
+    const blocks = projection.blocks;
+    const pos = blockStart ?? cursorOffset;
+    let target: { start: number; end: number } | null = null;
+    for (const b of blocks) {
+      if (b.type === "heading" || b.type === "paragraph") {
+        if (blockStart !== undefined ? b.start === blockStart : b.start <= pos && pos <= b.end) {
+          target = b;
+          break;
+        }
+      }
+    }
+    if (!target) {
+      // Fall back to the block closest to the caret on the same line.
+      for (const b of blocks) {
+        if ((b.type === "heading" || b.type === "paragraph") && b.end > 0) {
+          const lineEnd = source.indexOf("\n", b.start);
+          const end = lineEnd < 0 ? source.length : lineEnd;
+          if (b.start <= pos && pos <= end) {
+            target = b;
+            break;
+          }
+        }
+      }
+    }
+    if (!target) return;
+    const lineStart =
+      target.start <= 0 ? 0 : source.lastIndexOf("\n", target.start - 1) + 1;
+    directiveEdit(lineStart, /^<!--\s*@?align[:\s]/, `<!-- @align ${align} -->`);
+    compute();
+  }
+
+  function setTableStyle(start: number, layout: string, align: string) {
+    const lineStart = start <= 0 ? 0 : source.lastIndexOf("\n", start - 1) + 1;
+    directiveEdit(
+      lineStart,
+      /^<!--\s*@?table[:\s]/,
+      `<!-- @table layout=${layout} align=${align} -->`,
+    );
+    compute();
+  }
+
+  async function toggleLinePrefix(prefix: string, heading = false) {
+    if (mode === "sheet") {
+      mode = "split";
+      await tick();
+    }
+    const pos = cursorOffset;
+    const lineStart = pos <= 0 ? 0 : source.lastIndexOf("\n", pos - 1) + 1;
+    const lineEndNl = source.indexOf("\n", lineStart);
+    const lineEnd = lineEndNl < 0 ? source.length : lineEndNl;
+    const line = source.slice(lineStart, lineEnd);
+    let next: string;
+    if (heading) {
+      const stripped = line.replace(/^#{1,6}\s+/, "");
+      next = line.startsWith(prefix) ? stripped : prefix + stripped;
+    } else {
+      next = line.startsWith(prefix) ? line.slice(prefix.length) : prefix + line;
+    }
+    source = source.slice(0, lineStart) + next + source.slice(lineEnd);
+    cursorOffset = Math.min(source.length, lineStart + next.length);
+    compute();
+    requestAnimationFrame(() => editor?.gotoOffset(cursorOffset));
   }
 
   function focusOnMount(node: HTMLTextAreaElement) {
@@ -397,6 +548,7 @@
       listen(name, cb).then((fn) => unlisteners.push(fn));
     };
     listenTo("menu-open", openFile);
+    listenTo("menu-import", importIntoDocument);
     listenTo("menu-save", saveFile);
     listenTo("menu-settings", () => (showSettings = true));
     listenTo("menu-find", openFind);
@@ -484,8 +636,54 @@
         <FormulasPanel onInsert={insertSnippet} onClose={() => (showSnippets = false)} />
       {/if}
     </div>
+    <span class="vsep"></span>
+    <div class="fmt-group" role="toolbar" aria-label="Text formatting">
+      <button class="fmt-btn" title="Bold (⌘B)" onclick={() => wrapFormat("**", "**", "bold")}><b>B</b></button>
+      <button class="fmt-btn" title="Italic (⌘I)" onclick={() => wrapFormat("*", "*", "italic")}><i>I</i></button>
+      <button class="fmt-btn" title="Underline" onclick={() => wrapFormat("<u>", "</u>", "text")}><u>U</u></button>
+      <button class="fmt-btn" title="Strikethrough" onclick={() => wrapFormat("~~", "~~", "text")}><s>S</s></button>
+      <button class="fmt-btn code-btn" title="Inline code" onclick={() => wrapFormat("`", "`", "code")}>&lt;/&gt;</button>
+      <select
+        class="fmt-select"
+        title="Font size"
+        aria-label="Font size"
+        value=""
+        onchange={(e) => {
+          const v = Number(e.currentTarget.value);
+          if (v > 0) applyFontSize(v);
+          e.currentTarget.value = "";
+        }}
+      >
+        <option value="">Size</option>
+        {#each FONT_SIZES as size}
+          <option value={size}>{size}px</option>
+        {/each}
+      </select>
+    </div>
+    <div class="fmt-group" role="toolbar" aria-label="Paragraph style">
+      <button class="fmt-btn" title="Heading 1" onclick={() => toggleLinePrefix("# ", true)}>H1</button>
+      <button class="fmt-btn" title="Heading 2" onclick={() => toggleLinePrefix("## ", true)}>H2</button>
+      <button class="fmt-btn" title="Heading 3" onclick={() => toggleLinePrefix("### ", true)}>H3</button>
+      <button class="fmt-btn" title="Bulleted list" onclick={() => toggleLinePrefix("- ")}>•</button>
+      <button class="fmt-btn" title="Numbered list" onclick={() => toggleLinePrefix("1. ")}>1.</button>
+      <button class="fmt-btn" title="Quote" onclick={() => toggleLinePrefix("> ")}>❝</button>
+    </div>
+    <div class="fmt-group" role="toolbar" aria-label="Text alignment">
+      {#each ALIGN_BUTTONS as a}
+        <button class="fmt-btn icon-btn" title={a.title} aria-label={a.title} onclick={() => setAlign(a.id)}>
+          {@html a.icon}
+        </button>
+      {/each}
+    </div>
     <button class="tool-btn" title="Create a table" onclick={() => (showTableBuilder = true)}>
       ▦ Table
+    </button>
+    <button
+      class="tool-btn"
+      title="Import TXT, CSV, DOCX, XLSX or PDF into the current document (⌘⇧I)"
+      onclick={importIntoDocument}
+    >
+      ⇥ Import
     </button>
     <button
       class="tool-btn"
@@ -530,6 +728,7 @@
             .filter((b) => b.type === "definition")
             .map((b) => b.name)}
           {onInput}
+          onCursor={(o) => (cursorOffset = o)}
         />
       </div>
     {/if}
@@ -703,6 +902,12 @@
     --table-hover: #f4f7ff;
     --table-edit-hover: #eaf1ff;
     --result-color: #0b5e2e;
+    --accent-fg: #ffffff;
+    --warning: #b45309;
+    --error-bg: #fff0f0;
+    --error-text: #991b1b;
+    --error-border: #f0c0c0;
+    --find-match: #fde68a;
     --plot-text: var(--muted);
     --plot-axis: var(--muted);
     --plot-tick: var(--border);
@@ -754,28 +959,23 @@
   .modes button :global(svg) {
     display: block;
   }
-  .modes button.active {
-    color: #fff;
-  }
   .modes button + button {
     border-left: 1px solid var(--border);
-  }
-  .modes button.active {
-    background: #2563eb;
-    color: #fff;
   }
   .modes button:hover {
     background: var(--hover);
   }
+  .modes button.active,
   .modes button.active:hover {
-    background: #2563eb;
+    background: var(--accent);
+    color: var(--accent-fg);
   }
   .snippets-wrap {
     position: relative;
   }
   .snippets-btn.active {
     background: var(--hover-soft);
-    border-color: #93b4f5;
+    border-color: var(--accent);
   }
   .tool-btn,
   .snippets-btn,
@@ -808,6 +1008,54 @@
     border-color: var(--accent, #2563eb);
   }
 
+  .fmt-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+  }
+  .fmt-btn {
+    min-width: 24px;
+    height: 24px;
+    padding: 0 5px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .fmt-btn:hover {
+    background: var(--hover);
+  }
+  .fmt-btn.icon-btn :global(svg) {
+    display: block;
+  }
+  .fmt-btn.code-btn {
+    font-family: ui-monospace, monospace;
+    font-size: 10.5px;
+  }
+  .fmt-select {
+    height: 24px;
+    max-width: 66px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    font-size: 11.5px;
+    padding: 0 2px;
+    cursor: pointer;
+  }
+  .fmt-select:hover {
+    background: var(--hover);
+  }
   .path {
     margin-left: auto;
     color: var(--muted);
@@ -816,7 +1064,7 @@
     white-space: nowrap;
   }
   .path.dirty {
-    color: #b45309;
+    color: var(--warning);
   }
   .panes {
     flex: 1;
@@ -864,7 +1112,7 @@
   }
   .divider:hover::after,
   .dragging .divider::after {
-    background: #6b9cf5;
+    background: var(--accent);
   }
   .dragging {
     cursor: col-resize;
@@ -924,8 +1172,8 @@
     background: var(--hover);
   }
   .find-bar button.on {
-    background: var(--hover-soft);
-    color: var(--accent, #2563eb);
+    background: var(--accent);
+    color: var(--accent-fg);
     font-weight: 700;
   }
   .popover {
@@ -998,12 +1246,12 @@
     font-size: 12.5px;
   }
   .pop-actions button.primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
   }
   .pop-actions button.primary:hover {
-    background: #1d4ed8;
+    filter: brightness(0.94);
   }
   .app.smooth-cursor :global(.cm-editor .cm-cursor) {
     transition:

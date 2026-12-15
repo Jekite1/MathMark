@@ -27,12 +27,12 @@ make clippy     # cargo clippy --all-targets -- -D warnings
 ## CLI
 
 ```sh
-make eval    # evaluate definitions   -> mathmark eval fixtures/weir.calc.md
-make table   # evaluate tables        -> mathmark table fixtures/weir.calc.md
-make plot    # render plots as SVG    -> mathmark plot fixtures/weir.calc.md
-make export  # self-contained HTML    -> mathmark export fixtures/weir.calc.md
-make typst   # Typst + CeTZ plots     -> mathmark typst fixtures/weir.calc.md
-make latex   # LaTeX + pgfplots       -> mathmark latex fixtures/weir.calc.md
+make eval    # evaluate definitions   -> mm eval fixtures/weir.calc.md
+make table   # evaluate tables        -> mm table fixtures/weir.calc.md
+make plot    # render plots as SVG    -> mm plot fixtures/weir.calc.md
+make export  # self-contained HTML    -> mm export fixtures/weir.calc.md
+make typst   # Typst + CeTZ plots     -> mm typst fixtures/weir.calc.md
+make latex   # LaTeX + pgfplots       -> mm latex fixtures/weir.calc.md
 ```
 
 Example (`fixtures/weir.calc.md`):

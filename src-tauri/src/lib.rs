@@ -1,5 +1,7 @@
 //! MathMark Tauri backend: exposes the Rust core to the web frontend.
 
+mod importer;
+
 use std::collections::HashMap;
 
 use serde::Serialize;
@@ -29,11 +31,13 @@ enum BlockItem {
     Heading {
         level: u8,
         text: String,
+        align: String,
         start: usize,
         end: usize,
     },
     Paragraph {
         text: String,
+        align: String,
         start: usize,
         end: usize,
     },
@@ -57,6 +61,11 @@ enum BlockItem {
 
 #[derive(Serialize)]
 struct TableItem {
+    layout: String,
+    align: String,
+    /// Character offsets of the table's source lines.
+    start: usize,
+    end: usize,
     columns: Vec<ColumnItem>,
     header_levels: Vec<Vec<GroupItem>>,
     rows: Vec<Vec<Option<String>>>,
@@ -170,14 +179,21 @@ fn compute(source: String) -> Projection {
     let mut blocks = Vec::new();
     for (block_index, block) in doc.blocks.iter().enumerate() {
         match block {
-            Block::Heading { level, text, span } => blocks.push(BlockItem::Heading {
+            Block::Heading {
+                level,
+                text,
+                span,
+                align,
+            } => blocks.push(BlockItem::Heading {
                 level: *level,
                 text: text.clone(),
+                align: align.as_str().to_string(),
                 start: char_offset(&source, span.start as usize),
                 end: char_offset(&source, span.end as usize),
             }),
-            Block::Paragraph { text, span } => blocks.push(BlockItem::Paragraph {
+            Block::Paragraph { text, span, align } => blocks.push(BlockItem::Paragraph {
                 text: text.clone(),
+                align: align.as_str().to_string(),
                 start: char_offset(&source, span.start as usize),
                 end: char_offset(&source, span.end as usize),
             }),
@@ -209,9 +225,15 @@ fn compute(source: String) -> Projection {
             Block::Table(_) | Block::GeneratedTable(_) => {
                 if let Some(Some(result)) = table_results.get(block_index) {
                     match result {
-                        Ok(et) => blocks.push(BlockItem::Table {
-                            table: TableItem::from_evaluated(et, &source),
-                        }),
+                        Ok(et) => {
+                            let (style, span) = match block {
+                                Block::Table(t) => (t.style, Some(t.span)),
+                                _ => (Default::default(), None),
+                            };
+                            blocks.push(BlockItem::Table {
+                                table: TableItem::from_evaluated(et, &source, style, span),
+                            });
+                        }
                         Err(message) => diagnostics.push(DiagnosticItem {
                             message: message.clone(),
                             start: 0,
@@ -241,8 +263,21 @@ fn compute(source: String) -> Projection {
 }
 
 impl TableItem {
-    fn from_evaluated(t: &EvaluatedTable, source: &str) -> Self {
+    fn from_evaluated(
+        t: &EvaluatedTable,
+        source: &str,
+        style: mm_ast::TableStyle,
+        span: Option<mm_util::Span>,
+    ) -> Self {
         TableItem {
+            layout: style.layout.as_str().to_string(),
+            align: style.align.as_str().to_string(),
+            start: span
+                .map(|s| char_offset(source, s.start as usize))
+                .unwrap_or(0),
+            end: span
+                .map(|s| char_offset(source, s.end as usize))
+                .unwrap_or(0),
             columns: t
                 .columns
                 .iter()
@@ -375,16 +410,44 @@ fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
     Ok(out)
 }
 
-/// Match the native window (titlebar) theme to the selected color scheme.
+/// Match the native window (titlebar) theme and background to the selected
+/// color scheme. `bg` is a `#rrggbb` color from the active theme.
 #[tauri::command]
-fn set_window_theme(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
+fn set_window_theme(
+    window: tauri::WebviewWindow,
+    dark: bool,
+    bg: Option<String>,
+) -> Result<(), String> {
     window
         .set_theme(Some(if dark {
             tauri::Theme::Dark
         } else {
             tauri::Theme::Light
         }))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if let Some(hex) = bg
+        && let Some((r, g, b)) = parse_hex_color(&hex)
+    {
+        let _ = window.set_background_color(Some(tauri::window::Color(r, g, b, 255)));
+    }
+    Ok(())
+}
+
+fn parse_hex_color(hex: &str) -> Option<(u8, u8, u8)> {
+    let h = hex.trim().strip_prefix('#')?;
+    if h.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
+/// Import an external document (TXT, CSV, DOCX, XLSX, PDF) as calc.md text.
+#[tauri::command]
+fn import_file(path: String) -> Result<String, String> {
+    importer::import_to_markdown(&path)
 }
 
 /// Read a document from disk.
@@ -408,6 +471,13 @@ pub fn run() {
             let is_macos = cfg!(target_os = "macos");
             let open = MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
             let save = MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?;
+            let import = MenuItem::with_id(
+                app,
+                "import",
+                "Import into Document…",
+                true,
+                Some("CmdOrCtrl+Shift+I"),
+            )?;
             let settings =
                 MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
 
@@ -419,6 +489,7 @@ pub fn run() {
                     true,
                     &[
                         &open,
+                        &import,
                         &save,
                         &PredefinedMenuItem::separator(app)?,
                         &PredefinedMenuItem::close_window(app, None)?,
@@ -431,6 +502,7 @@ pub fn run() {
                     true,
                     &[
                         &open,
+                        &import,
                         &save,
                         &PredefinedMenuItem::separator(app)?,
                         &settings,
@@ -560,6 +632,9 @@ pub fn run() {
             "open" => {
                 let _ = app.emit("menu-open", ());
             }
+            "import" => {
+                let _ = app.emit("menu-import", ());
+            }
             "save" => {
                 let _ = app.emit("menu-save", ());
             }
@@ -598,8 +673,35 @@ pub fn run() {
             store_file,
             list_fonts,
             list_dir,
-            set_window_theme
+            set_window_theme,
+            import_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_installed_system_fonts() {
+        #[cfg(target_os = "macos")]
+        {
+            let fonts = list_fonts();
+            assert!(
+                fonts.len() > 5,
+                "expected system fonts, got {}",
+                fonts.len()
+            );
+            assert!(fonts.iter().any(|f| !f.is_empty()));
+        }
+    }
+
+    #[test]
+    fn parses_hex_theme_colors() {
+        assert_eq!(parse_hex_color("#1e1e2e"), Some((30, 30, 46)));
+        assert_eq!(parse_hex_color("1e1e2e"), None);
+        assert_eq!(parse_hex_color("#fff"), None);
+    }
 }

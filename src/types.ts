@@ -5,8 +5,8 @@ export interface Projection {
 }
 
 export type BlockItem =
-  | { type: "heading"; level: number; text: string; start: number; end: number }
-  | { type: "paragraph"; text: string; start: number; end: number }
+  | { type: "heading"; level: number; text: string; align: string; start: number; end: number }
+  | { type: "paragraph"; text: string; align: string; start: number; end: number }
   | {
       type: "definition";
       name: string;
@@ -22,6 +22,10 @@ export type BlockItem =
   | { type: "plot"; svg: string };
 
 export interface TableItem {
+  layout: "hug" | "fill" | "fixed";
+  align: "left" | "center" | "right" | "justify";
+  start: number;
+  end: number;
   columns: { name: string; unit: string | null; unit_latex: string | null }[];
   header_levels: HeaderGroup[][];
   rows: (string | null)[][];
