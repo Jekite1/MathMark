@@ -51,7 +51,7 @@ Example (`fixtures/weir.calc.md`):
 @plot(Q(H), H = 0..3 m)
 ```
 
-See `docs/format.md` for the source format.
+See [`docs/`](docs/) for the full documentation (product guide and DSL reference).
 
 ## Architecture
 
